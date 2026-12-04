@@ -73,6 +73,8 @@ let controller: DictationController;
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.stubGlobal("window", globalThis);
+  // Node 20 no lo trae.
+  vi.stubGlobal("navigator", {});
 
   fakes.level = 1;
   fakes.clipMs = 2000;
