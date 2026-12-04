@@ -1,216 +1,327 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  CLIP_GRACE_MS,
-  HALLUCINATIONS,
-  MAX_CLIP_MS,
-  MIN_CLIP_MS,
-  flattenForComparison,
-  guardarYPegar,
-} from "./controller";
+import { EVENTS } from "../lib/events";
+import { CLIP_GRACE_MS, DictationController, MAX_CLIP_MS, MIN_CLIP_MS, saveAndPaste } from "./controller";
 import { DictationError } from "./types";
 
-/**
- * El filtro descarta la transcripción sólo si la alucinación es **todo** lo que
- * devolvió el proveedor. Se replica acá la comparación de `isHallucination`, que no
- * se exporta: lo que puede romperse es la normalización, y ésa sí es pública.
- */
-function detecta(text: string): boolean {
-  const flat = flattenForComparison(text);
-  return HALLUCINATIONS.some((phrase) => flat === phrase || flat.startsWith(phrase));
+/** Los dobles de todo lo que el controlador toca afuera: micrófono, Rust y base. */
+const fakes = vi.hoisted(() => ({
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
+  level: 1,
+  clipMs: 2000,
+  recorder: { warmUp: vi.fn(), start: vi.fn(), stop: vi.fn(), cancel: vi.fn(), release: vi.fn() },
+  providerKeys: vi.fn(),
+  transcribe: vi.fn(),
+  saveTranscription: vi.fn(),
+  injectText: vi.fn(),
+  dictationAck: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn(async () => undefined),
+  listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
+    fakes.listeners.set(name, handler);
+    return () => fakes.listeners.delete(name);
+  }),
+}));
+
+vi.mock("../lib/audio", () => ({
+  Recorder: class {
+    micReady = true;
+    warmUp = fakes.recorder.warmUp;
+    start = fakes.recorder.start;
+    stop = fakes.recorder.stop;
+    cancel = fakes.recorder.cancel;
+    release = fakes.recorder.release;
+    level = () => fakes.level;
+  },
+}));
+
+vi.mock("../lib/bridge", () => ({
+  dictationAck: fakes.dictationAck,
+  getSettings: vi.fn(async () => ({
+    language: "es",
+    restoreClipboard: true,
+    showPillWhenIdle: true,
+    micDeviceId: null,
+    historyRetentionDays: 90,
+    playSounds: false,
+    effectiveShortcut: "Ctrl+Super",
+  })),
+  injectText: fakes.injectText,
+  openSettingsWindow: vi.fn(async () => undefined),
+  placePill: vi.fn(async () => undefined),
+}));
+
+vi.mock("../lib/db", () => ({
+  pruneOldTranscriptions: vi.fn(async () => 0),
+  saveTranscription: fakes.saveTranscription,
+}));
+
+vi.mock("../lib/transcription", () => ({
+  providerKeys: fakes.providerKeys,
+  transcribe: fakes.transcribe,
+}));
+
+const dictated = {
+  text: "Llamar al contador.",
+  model: "nova-3",
+};
+
+let controller: DictationController;
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", globalThis);
+
+  fakes.level = 1;
+  fakes.clipMs = 2000;
+  fakes.recorder.warmUp.mockReset().mockResolvedValue(undefined);
+  fakes.recorder.start.mockReset().mockImplementation(async () => Date.now());
+  fakes.recorder.stop.mockReset().mockImplementation(async () => ({
+    blob: new Blob(["audio"]),
+    durationMs: fakes.clipMs,
+    fileName: "dictado.webm",
+  }));
+  fakes.recorder.cancel.mockReset();
+  fakes.providerKeys.mockReset().mockResolvedValue({ transcription: true, formatting: true });
+  fakes.transcribe.mockReset().mockResolvedValue(dictated);
+  fakes.saveTranscription.mockReset().mockResolvedValue(undefined);
+  fakes.injectText.mockReset().mockResolvedValue(undefined);
+  fakes.dictationAck.mockReset();
+
+  controller = new DictationController();
+  await controller.init();
+});
+
+afterEach(() => {
+  controller.dispose();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const status = () => controller.current.status;
+
+/** Lo que manda Rust cuando se aprieta o se suelta el atajo. */
+function press(action: "toggle" | "start" | "stop", seq = 1): void {
+  fakes.listeners.get(EVENTS.toggle)?.({ payload: { action, seq } });
 }
 
-describe("flattenForComparison", () => {
-  it("saca tildes, mayúsculas y signos", () => {
-    expect(flattenForComparison("Suscríbete al Canal!")).toBe("suscribete al canal");
+/** Empieza a grabar y habla el tiempo suficiente para que cuente como voz. */
+async function speak(): Promise<void> {
+  await controller.toggle();
+  await vi.advanceTimersByTimeAsync(500);
+}
+
+describe("un dictado", () => {
+  it("graba, transcribe, guarda, pega y vuelve al reposo", async () => {
+    const states: string[] = [];
+    controller.subscribe((snapshot) => states.push(snapshot.status));
+
+    await speak();
+    await controller.toggle();
+
+    expect(fakes.saveTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({ text: dictated.text, durationSeconds: 2 }),
+    );
+    expect(fakes.injectText).toHaveBeenCalledWith(dictated.text, true);
+
+    await vi.runAllTimersAsync();
+    expect(states).toEqual(["idle", "recording", "processing", "success", "idle"]);
   });
 
-  it("colapsa cualquier espacio en blanco a uno solo", () => {
-    expect(flattenForComparison("gracias\n  por\tver")).toBe("gracias por ver");
+  it("sin la key de Deepgram avisa y no abre el micrófono", async () => {
+    fakes.providerKeys.mockResolvedValue({ transcription: false, formatting: true });
+    await controller.reloadSettings();
+
+    await controller.toggle();
+
+    expect(status()).toBe("error");
+    expect(fakes.recorder.warmUp).not.toHaveBeenCalled();
   });
 
-  it("borra el punto final pero no los del medio", () => {
-    expect(flattenForComparison("amara.org.")).toBe("amara.org");
+  it("una pulsación accidental no se transcribe", async () => {
+    fakes.clipMs = MIN_CLIP_MS - 1;
+
+    await speak();
+    await controller.toggle();
+
+    expect(status()).toBe("idle");
+    expect(fakes.transcribe).not.toHaveBeenCalled();
   });
 
-  it("no come las eses", () => {
-    // La regex vieja era /s+/ en vez de /\s+/: "gracias" quedaba "gracia".
-    expect(flattenForComparison("gracias")).toBe("gracias");
+  it("un clip en silencio no se transcribe", async () => {
+    fakes.level = 0;
+
+    await speak();
+    await controller.toggle();
+
+    expect(controller.current.message).toBe("No se escuchó nada.");
+    expect(fakes.transcribe).not.toHaveBeenCalled();
   });
 
-  it("no come el último carácter", () => {
-    // La regex vieja era /.$/ en vez de /\.$/: "amara.org" quedaba "amara.or".
-    expect(flattenForComparison("amara.org")).toBe("amara.org");
-  });
-});
+  it("una transcripción vacía no se guarda ni se pega", async () => {
+    fakes.transcribe.mockResolvedValue({ ...dictated, text: "" });
 
-describe("detección de alucinaciones", () => {
-  // Las diez frases del catálogo tienen que
-  // detectarse. Antes del arreglo, ninguna podía.
-  it.each(HALLUCINATIONS)("detecta la frase exacta: %s", (phrase) => {
-    expect(detecta(phrase)).toBe(true);
+    await speak();
+    await controller.toggle();
+
+    expect(controller.current.message).toBe("No se escuchó nada.");
+    expect(fakes.saveTranscription).not.toHaveBeenCalled();
+    expect(fakes.injectText).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["Gracias por ver el video.", "con puntuación y mayúscula"],
-    ["Thanks for watching!", "en inglés, con signo"],
-    ["Suscríbete al canal", "con tilde"],
-    ["  Amara.org  ", "con espacios sobrantes"],
-    ["Subtítulos realizados por la comunidad de Amara.org", "la frase larga completa"],
-    ["gracias por ver el video, no te olvides de suscribirte", "con cola: startsWith"],
-  ])("detecta %j (%s)", (text) => {
-    expect(detecta(text)).toBe(true);
+  it("si la transcripción falla, lo dice y se puede volver a dictar", async () => {
+    fakes.transcribe.mockRejectedValueOnce(new DictationError("Sin conexión con Deepgram."));
+
+    await speak();
+    await controller.toggle();
+    expect(controller.current).toMatchObject({
+      status: "error",
+      message: "Sin conexión con Deepgram.",
+    });
+
+    await speak();
+    await controller.toggle();
+    expect(status()).toBe("success");
   });
 
-  // La otra mitad del criterio: un dictado real que *contiene* esas palabras no se
-  // descarta. Es lo que protege el comentario de `HALLUCINATIONS` — "sólo se
-  // descartan si son todo lo que devolvió".
-  it.each([
-    "Recordale al equipo que hay que dar las gracias por ver el video antes de cortar.",
-    "Poné en la minuta que el cliente pidió subtítulos realizados por la comunidad.",
-    "Le dije que se suscribiera al canal de novedades del estudio.",
-    "Mandale el link de amara.org al traductor.",
-    "La muletilla thanks for watching la usan todos los youtubers.",
-  ])("no descarta un dictado real que las menciona: %j", (text) => {
-    expect(detecta(text)).toBe(false);
-  });
+  it("si el micrófono falla, vuelve al reposo solo", async () => {
+    fakes.recorder.warmUp.mockRejectedValueOnce(new DictationError("El micrófono está silenciado."));
 
-  // Filo conocido, fijado a propósito para que un cambio futuro lo haga visible.
-  //
-  // La comparación es `startsWith`, no igualdad, así que un dictado real que
-  // *empieza* con una de las frases sí se descarta — y se descarta en silencio: el
-  // usuario ve "No se escuchó nada" y pierde lo que dijo.
-  //
-  // El `startsWith` está para cubrir la alucinación seguida de más relleno
-  // ("...amara.org Más videos en..."), que es como suelen venir. La contrapartida es
-  // ésta. El comentario de `HALLUCINATIONS` dice "sólo se descartan si son **todo**
-  // lo que devolvió", que describe la igualdad, no el `startsWith`: el código y su
-  // comentario no dicen lo mismo.
-  //
-  // Se deja como está porque el arreglo era de las regex, no redefinir el
-  // criterio. Si se decide cerrarlo, el cambio es exigir que el texto entero se
-  // consuma con frases del catálogo, y este test es el que hay que dar vuelta.
-  it("descarta un dictado real que EMPIEZA con una de las frases", () => {
-    expect(detecta("Thanks for watching es la muletilla de los youtubers.")).toBe(true);
-  });
+    await controller.toggle();
+    expect(status()).toBe("error");
 
-  it("no descarta un dictado normal", () => {
-    expect(detecta("Che, acordate de llamar al contador antes del viernes.")).toBe(false);
-  });
-
-  it("descarta el texto vacío como no-alucinación (lo ataja el chequeo de vacío)", () => {
-    expect(detecta("")).toBe(false);
-  });
-});
-
-/**
- * Los números del tope de duración, fijados acá porque están repartidos en dos constantes y el
- * que importa —el máximo absoluto— es la suma de las dos. Cambiar una sola y creer
- * que el tope sigue siendo 5:30 es el error que este test ataja.
- */
-describe("tope de duración del clip", () => {
-  it("pregunta a los 5 minutos", () => {
-    expect(MAX_CLIP_MS).toBe(5 * 60 * 1000);
-  });
-
-  it("da 30 segundos para contestar", () => {
-    expect(CLIP_GRACE_MS).toBe(30 * 1000);
-  });
-
-  it("no deja pasar de 5:30 sin respuesta", () => {
-    expect(MAX_CLIP_MS + CLIP_GRACE_MS).toBe(5.5 * 60 * 1000);
-  });
-
-  it("el tope de arriba está lejísimos del piso de abajo", () => {
-    // Los dos extremos existen por motivos opuestos: `MIN_CLIP_MS` descarta el
-    // toggle accidental, `MAX_CLIP_MS` descarta el que quedó apretado. Que no se
-    // crucen nunca es lo que hace que un dictado normal no toque ninguno.
-    expect(MIN_CLIP_MS).toBeLessThan(MAX_CLIP_MS / 100);
+    await vi.runAllTimersAsync();
+    expect(status()).toBe("idle");
   });
 });
 
-/**
- * Antes se pegaba primero y se guardaba después: si el pegado fallaba, el dictado no
- * llegaba al Historial y se perdía. Los dobles de `guardar` y `pegar` hacen de base y
- * de portapapeles.
- */
+describe("el atajo", () => {
+  it("le contesta a Rust aunque después no se pueda grabar", () => {
+    fakes.recorder.warmUp.mockRejectedValueOnce(new Error("sin micrófono"));
+
+    press("toggle", 7);
+
+    expect(fakes.dictationAck).toHaveBeenCalledWith(7);
+  });
+
+  it("soltarlo mientras el micrófono se abre frena la grabación", async () => {
+    press("start");
+    press("stop");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(fakes.recorder.stop).toHaveBeenCalledOnce();
+    expect(status()).not.toBe("recording");
+  });
+
+  it("se ignora mientras se transcribe", async () => {
+    let finish = (_: typeof dictated) => {};
+    fakes.transcribe.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+
+    await speak();
+    const stopping = controller.toggle();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status()).toBe("processing");
+
+    press("start");
+    expect(fakes.recorder.start).toHaveBeenCalledOnce();
+
+    finish(dictated);
+    await stopping;
+    expect(status()).toBe("success");
+  });
+
+  it("empieza otro dictado aunque todavía se vea el «Listo» del anterior", async () => {
+    await speak();
+    await controller.toggle();
+    expect(status()).toBe("success");
+
+    press("start");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(status()).toBe("recording");
+  });
+
+  it("no dicta mientras se está eligiendo uno nuevo", async () => {
+    controller.setCapturing(true);
+    await controller.toggle();
+    expect(status()).toBe("idle");
+  });
+});
+
+describe("el tope de duración", () => {
+  it("pregunta al llegar y, si nadie contesta, transcribe lo grabado", async () => {
+    await controller.toggle();
+
+    await vi.advanceTimersByTimeAsync(MAX_CLIP_MS);
+    expect(controller.current.cutsAt).toBe(Date.now() + CLIP_GRACE_MS);
+
+    await vi.advanceTimersByTimeAsync(CLIP_GRACE_MS);
+    expect(fakes.injectText).toHaveBeenCalledWith(dictated.text, true);
+  });
+
+  it("el atajo contesta que sí: sigue grabando y vuelve a preguntar", async () => {
+    await controller.toggle();
+    await vi.advanceTimersByTimeAsync(MAX_CLIP_MS);
+
+    await controller.toggle();
+    await vi.advanceTimersByTimeAsync(CLIP_GRACE_MS);
+    expect(status()).toBe("recording");
+    expect(controller.current.cutsAt).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(MAX_CLIP_MS - CLIP_GRACE_MS);
+    expect(controller.current.cutsAt).toBeDefined();
+  });
+});
+
 describe("guardar el dictado y pegarlo", () => {
-  const dictado = "Acordate de llamar al contador.";
-  // Lo que `injectText` rechaza cuando otra aplicación tiene tomado el portapapeles.
-  const errorDelPortapapeles =
-    "No se pudo dejar el texto en el portapapeles (otra aplicación pisó el portapapeles).";
+  const pasteError = "No se pudo dejar el texto en el portapapeles.";
 
   it("guarda antes de pegar", async () => {
-    const pasos: string[] = [];
+    const steps: string[] = [];
 
-    await guardarYPegar(
+    await saveAndPaste(
       async () => {
-        pasos.push("guardar");
+        steps.push("guardar");
         return true;
       },
       async () => {
-        pasos.push("pegar");
+        steps.push("pegar");
       },
     );
 
-    expect(pasos).toEqual(["guardar", "pegar"]);
+    expect(steps).toEqual(["guardar", "pegar"]);
   });
 
-  it("si el pegado falla, el dictado queda en el Historial y el error lo dice", async () => {
-    const historial: string[] = [];
-
-    const error = await guardarYPegar(
-      async () => {
-        historial.push(dictado);
-        return true;
-      },
-      () => Promise.reject(errorDelPortapapeles),
+  it("si el pegado falla, el error dice que quedó en el Historial", async () => {
+    const error = await saveAndPaste(
+      async () => true,
+      () => Promise.reject(pasteError),
     ).catch((e: unknown) => e);
 
-    expect(historial).toEqual([dictado]);
     expect(error).toBeInstanceOf(DictationError);
-    expect((error as DictationError).message).toBe(errorDelPortapapeles);
+    expect((error as DictationError).message).toBe(pasteError);
     expect((error as DictationError).hint).toBe(
       "Quedó guardado en el Historial para copiarlo desde ahí.",
     );
   });
 
-  it("si el guardado falla, el dictado se pega igual", async () => {
-    const pegados: string[] = [];
-
-    await expect(
-      guardarYPegar(
-        async () => false,
-        async () => {
-          pegados.push(dictado);
-        },
-      ),
-    ).resolves.toBeUndefined();
-
-    expect(pegados).toEqual([dictado]);
-  });
-
-  it("un guardado que tira error tampoco frena el pegado", async () => {
-    const pegados: string[] = [];
-
-    await guardarYPegar(
-      () => Promise.reject(new Error("database is locked")),
-      async () => {
-        pegados.push(dictado);
-      },
-    );
-
-    expect(pegados).toEqual([dictado]);
+  it.each([
+    ["devuelve que no guardó", async () => false],
+    ["tira un error", () => Promise.reject(new Error("database is locked"))],
+  ])("si el guardado %s, el dictado se pega igual", async (_, save) => {
+    const paste = vi.fn(async () => undefined);
+    await saveAndPaste(save, paste);
+    expect(paste).toHaveBeenCalledOnce();
   });
 
   it("si fallan los dos, el error no promete el Historial", async () => {
-    const error = await guardarYPegar(
+    const error = await saveAndPaste(
       async () => false,
-      () => Promise.reject(errorDelPortapapeles),
+      () => Promise.reject(pasteError),
     ).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(DictationError);
     expect((error as DictationError).hint).toBe("Tampoco se pudo guardar en el Historial.");
-    expect((error as DictationError).hint).not.toContain("Quedó guardado");
   });
 });

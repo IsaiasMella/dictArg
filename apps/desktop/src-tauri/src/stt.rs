@@ -16,11 +16,6 @@ use tauri::{AppHandle, Manager};
 const ENDPOINT: &str = "https://api.deepgram.com/v1/listen";
 /// El modelo con el que se transcribe. **Única definición en todo el proyecto.**
 ///
-/// Estuvo declarado en tres lugares —acá, en `settings.rs` y en `transcription.ts`—
-/// y dos estaban desactualizados. El de `settings.rs` decía `whisper-large-v3` y era
-/// el que usaba la tarjeta de costo de Inicio para cotizar, así que mostraba menos de
-/// la mitad del gasto real.
-///
 /// La UI y el informe lo reciben a través de `SettingsView::model`, que lo lee de acá.
 pub const MODEL: &str = "nova-3";
 
@@ -89,7 +84,7 @@ pub async fn transcribe(
 
     // Sin `smart_format` a propósito: convierte números y ordinales a cifras sin
     // mirar el contexto ("primero hace una cosa" salía "1º hace una cosa"). Esa
-    // decisión la toma el formateo de `polish.rs`, que sí ve la frase entera.
+    // decisión la toma el formateo de `polish/`, que sí ve la frase entera.
     let mut query: Vec<(&str, &str)> = vec![("model", MODEL), ("punctuate", "true")];
     if !language.is_empty() {
         query.push(("language", language));

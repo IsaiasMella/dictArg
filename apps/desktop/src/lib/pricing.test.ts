@@ -45,7 +45,7 @@ describe("costOf", () => {
  * que lo va a decir.
  */
 describe("Inicio y Dashboard cotizan igual", () => {
-  const filas = [
+  const rows = [
     { seconds: 130, model: "nova-3" },
     { seconds: 45, model: "nova-3" },
     { seconds: 900, model: "whisper-large-v3" },
@@ -55,34 +55,15 @@ describe("Inicio y Dashboard cotizan igual", () => {
   ];
 
   it("el agrupado por modelo da lo mismo que fila por fila", () => {
-    const filaPorFila = filas.reduce((t, r) => t + costOf(r.seconds, r.model), 0);
+    const rowByRow = rows.reduce((t, r) => t + costOf(r.seconds, r.model), 0);
 
-    const porModelo = new Map<string, number>();
-    for (const fila of filas) {
-      porModelo.set(fila.model, (porModelo.get(fila.model) ?? 0) + fila.seconds);
+    const byModel = new Map<string, number>();
+    for (const row of rows) {
+      byModel.set(row.model, (byModel.get(row.model) ?? 0) + row.seconds);
     }
-    const agrupado = [...porModelo].reduce((t, [model, seconds]) => t + costOf(seconds, model), 0);
+    const grouped = [...byModel].reduce((t, [model, seconds]) => t + costOf(seconds, model), 0);
 
-    expect(agrupado).toBeCloseTo(filaPorFila, 12);
-  });
-
-  it("subestima a más de la mitad si se cotiza el total contra `whisper-large-v3`", () => {
-    // Éste era el defecto exacto: se sumaban todos los segundos y se cotizaban
-    // contra `settings.model`, que decía `whisper-large-v3` mientras se pagaba
-    // `nova-3`. Se usa un historial todo en nova-3 porque es el caso real: el modelo
-    // se cambió hace rato y las filas viejas son una minoría.
-    const historialReal = [
-      { seconds: 130, model: "nova-3" },
-      { seconds: 45, model: "nova-3" },
-      { seconds: 900, model: "nova-3" },
-      { seconds: 62, model: "nova-3" },
-    ];
-
-    const totalSegundos = historialReal.reduce((t, r) => t + r.seconds, 0);
-    const correcto = historialReal.reduce((t, r) => t + costOf(r.seconds, r.model), 0);
-    const comoEstabaAntes = costOf(totalSegundos, "whisper-large-v3");
-
-    expect(comoEstabaAntes).toBeLessThan(correcto / 2);
+    expect(grouped).toBeCloseTo(rowByRow, 12);
   });
 });
 

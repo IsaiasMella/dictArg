@@ -8,8 +8,7 @@ import type { Transcription } from "../lib/db";
 /**
  * Una fila del historial, compartida por Inicio y por Historial.
  *
- * Las acciones aparecen recién al pasar por encima: estando siempre visibles
- * competían con el texto, que es lo único que el usuario vino a leer. Se revelan
+ * Las acciones aparecen al pasar por encima, para no competir con el texto. Se revelan
  * también con el foco del teclado, así que no quedan fuera de alcance.
  */
 export default function EntryRow({

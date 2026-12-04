@@ -1,7 +1,7 @@
 import { DictationError } from "../state/types";
 
 /**
- * Formatos que aceptan tanto el webview como Groq. WebView2 (Windows/Linux)
+ * Formatos que aceptan tanto el webview como Deepgram. WebView2 (Windows/Linux)
  * resuelve en webm/opus; WKWebView (macOS) en mp4/aac.
  */
 const MIME_CANDIDATES = [
@@ -49,22 +49,19 @@ const UNMUTE_GRACE_MS = 500;
 /**
  * En qué estado está el micrófono que ya teníamos abierto.
  *
- * `muted` es el estado que faltaba mirar y el que rompía el dictado durante una
- * llamada: un track silenciado **sigue estando `live`**. Ver `micStateOf`.
+ * Un track silenciado **sigue estando `live`**. Ver `micStateOf`.
  */
 export type MicState = "ready" | "muted" | "gone";
 
 /**
  * El estado de un track de audio.
  *
- * Está afuera de la clase y tipado por forma para poder probarlo sin un DOM: es la
- * decisión que estaba mal, no la mecánica de abrir el micrófono.
+ * Está afuera de la clase y tipado por forma para poder probarlo sin un DOM.
  *
  * **`live` no quiere decir que entregue audio.** Cuando otra aplicación silencia el
  * dispositivo de captura —apretar "mute" en una llamada de WhatsApp, Zoom o Meet lo
  * hace— el track queda vivo y `muted` en `true`, y todo lo que graba es silencio.
- * Mirar sólo `readyState` es lo que hacía que Voice arrancara a grabar igual y
- * devolviera un dictado vacío sin explicar nada.
+ * Mirar sólo `readyState` daría un dictado vacío sin ninguna explicación.
  */
 export function micStateOf(
   track: { readyState: string; muted: boolean } | null | undefined,
@@ -237,12 +234,8 @@ export class Recorder {
     await this.warmUp();
     if (!this.stream) throw new DictationError("No hay micrófono disponible.");
 
-    // Si quedó viva una grabación anterior, se descarta y se arranca de cero.
-    //
-    // Antes se devolvía el `startedAt` de esa grabación vieja, dando por hecho
-    // que era la misma: el cronómetro de la pastilla aparecía contando desde el
-    // dictado anterior —minutos, no segundos— y el clip que se mandaba a
-    // transcribir arrastraba todo el audio del medio.
+    // Si quedó viva una grabación anterior, se descarta: si no, el clip arrastraría
+    // todo el audio del medio.
     this.cancel();
 
     const mimeType = pickMimeType();
@@ -307,17 +300,17 @@ export class Recorder {
 }
 
 /**
- * El micrófono está abierto pero silenciado por afuera de Voice.
+ * El micrófono está abierto pero silenciado por afuera de la app.
  *
  * Es el caso de las llamadas: apretar "mute" en WhatsApp, Zoom o Meet silencia el
  * dispositivo de captura para todo el sistema, no sólo para esa llamada. El mensaje
  * nombra las aplicaciones a propósito — "el micrófono está silenciado" a secas manda
- * a la persona a revisar los permisos de Voice, que es el lugar equivocado.
+ * a la persona a revisar los permisos de la app, que es el lugar equivocado.
  */
 function mutedMicError(): DictationError {
   return new DictationError(
     "El micrófono está silenciado.",
-    "Si estás en una llamada de WhatsApp, Zoom o Meet, activalo ahí: mientras esté apagado en la llamada, Dictarg tampoco puede escucharte.",
+    "Si estás en una llamada de WhatsApp, Zoom o Meet, activalo ahí: mientras esté apagado en la llamada, dictArg tampoco puede escucharte.",
   );
 }
 
@@ -328,7 +321,7 @@ function describeMicError(error: unknown): DictationError {
     case "SecurityError":
       return new DictationError(
         "Permiso de micrófono denegado.",
-        "Habilitalo en la configuración de privacidad del sistema y reiniciá Dictarg.",
+        "Habilitalo en la configuración de privacidad del sistema y reiniciá dictArg.",
       );
     case "NotFoundError":
     case "OverconstrainedError":

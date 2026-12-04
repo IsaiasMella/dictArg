@@ -15,7 +15,7 @@ export interface Settings {
   userName: string;
   /** `true` = grabar mientras el atajo está apretado, en vez de alternar. */
   pushToTalk: boolean;
-  /** Un sonido corto al empezar y al terminar de grabar. Ver `sonidos.ts`. */
+  /** Un sonido corto al empezar y al terminar de grabar. Ver `sounds.ts`. */
   playSounds: boolean;
   /**
    * Pasar el texto por el modelo de formateo antes de pegarlo. Prendido por
@@ -28,8 +28,7 @@ export interface Settings {
    * **No hay control propio en la interfaz**: lo escribe `set_autostart` del lado de
    * Rust, junto con el registro en el sistema operativo. Viaja en este tipo igual
    * porque `save_settings` recibe el objeto entero, y un campo que no viaje volvería
-   * a `false` en cada guardado — o sea, Voice se volvería a registrar
-   * solo después de que lo apagaste.
+   * a `false` en cada guardado y la app se volvería a registrar sola.
    */
   autostartOptout: boolean;
 }
@@ -37,12 +36,7 @@ export interface Settings {
 export interface SettingsView extends Settings {
   /** Atajo realmente registrado; puede diferir del pedido si el SO lo rechazó. */
   effectiveShortcut: string;
-  /**
-   * Qué credenciales hay, una por proveedor.
-   *
-   * Reemplaza al `hasApiKey` viejo, que era un solo booleano e informaba la
-   * presencia de la key de Groq — la del formateo, que es opcional.
-   */
+  /** Qué credenciales hay, una por proveedor. */
   keys: ProviderKeys;
   /** Dónde salió guardada cada credencial. */
   keyStorage: { transcription: KeyStorage; formatting: KeyStorage };
@@ -101,8 +95,6 @@ export const copyText = (text: string) => invoke<void>("copy_text", { text });
 export const openSettingsWindow = () => invoke<void>("open_settings_window");
 
 export const hideSettingsWindow = () => invoke<void>("hide_settings_window");
-
-
 
 export interface AutostartStatus {
   enabled: boolean;

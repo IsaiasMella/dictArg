@@ -14,9 +14,8 @@ export interface DictationSnapshot {
   /** Si la pastilla debe dibujarse cuando no pasa nada. */
   showWhenIdle: boolean;
   /**
-   * Atajo activo, para mostrarlo mientras graba. La primera persona que probó la
-   * app supo arrancar el dictado y no supo cómo terminarlo: el atajo tiene que
-   * estar a la vista en el momento en que hace falta, no sólo en los ajustes.
+   * Atajo activo, para mostrarlo mientras graba: quien dicta por primera vez no sabe
+   * cómo terminar.
    */
   shortcut: string;
   /**

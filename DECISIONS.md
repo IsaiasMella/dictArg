@@ -1,6 +1,6 @@
 # Decisiones
 
-Por qué Dictarg está hecho así. Las decisiones tienen un motivo escrito por el autor o documentado en el código o en el historial del repo. Lo que no tiene motivo registrado está en "Detalles de implementación", donde solo se describe qué hace.
+Por qué dictArg está hecho así. Las decisiones tienen un motivo escrito por el autor o documentado en el código o en el historial del repo. Lo que no tiene motivo registrado está en "Detalles de implementación", donde solo se describe qué hace.
 
 ## Decisiones
 
@@ -25,12 +25,12 @@ Por qué Dictarg está hecho así. Las decisiones tienen un motivo escrito por e
 - **Alternativas descartadas:** un backend propio con login.
 
 ### Pedidos a las APIs desde Rust
-- **Decisión:** los pedidos a Deepgram y a Groq salen desde Rust (`stt.rs`, `polish.rs`). Las keys se leen en Rust (`keys.rs`), y el webview no tiene permiso de red: la CSP solo permite `connect-src 'self' ipc: http://ipc.localhost`.
+- **Decisión:** los pedidos a Deepgram y a Groq salen desde Rust (`stt.rs`, `polish/`). Las keys se leen en Rust (`keys.rs`), y el webview no tiene permiso de red: la CSP solo permite `connect-src 'self' ipc: http://ipc.localhost`.
 - **Motivo:** según los comentarios del código, Deepgram rechaza por CORS los pedidos REST hechos desde un navegador, y así la credencial nunca entra al proceso que dibuja la interfaz.
 - **Alternativas descartadas:** no hay registradas.
 
 ### Formateo prendido por defecto, con switch en Ajustes
-- **Decisión:** el formateo viene prendido (`DEFAULT_ENABLED = true` en `polish.rs`) y se apaga con el switch "Formatear el texto" de Ajustes. Se guarda en el campo `formatting` de `settings.json`.
+- **Decisión:** el formateo viene prendido (`DEFAULT_ENABLED = true` en `polish/`) y se apaga con el switch "Formatear el texto" de Ajustes. Se guarda en el campo `formatting` de `settings.json`.
 - **Motivo:** el formateo es el corazón del producto.
 - **Alternativas descartadas:** no hay registradas.
 
@@ -86,7 +86,7 @@ Por qué Dictarg está hecho así. Las decisiones tienen un motivo escrito por e
 - **Alternativas descartadas:** no hay registradas.
 
 ### Guardar en el Historial antes de pegar
-- **Decisión:** cada dictado primero se guarda en el Historial y después se pega (`guardarYPegar` en `controller.ts`). Si el guardado falla, el pegado sigue. Si el pegado falla, el error avisa que el texto quedó en el Historial, pero solo cuando el guardado salió bien.
+- **Decisión:** cada dictado primero se guarda en el Historial y después se pega (`saveAndPaste` en `controller.ts`). Si el guardado falla, el pegado sigue. Si el pegado falla, el error avisa que el texto quedó en el Historial, pero solo cuando el guardado salió bien.
 - **Motivo:** no perder el dictado si falla el pegado.
 - **Alternativas descartadas:** pegar primero y guardar después, que era el orden anterior.
 
@@ -104,10 +104,9 @@ Qué hace el código. Estos puntos no tienen un motivo registrado.
 - **Vigilancia del webview** (`heartbeat.rs`): cada pulsación del atajo lleva un número de secuencia que el webview tiene que devolver. Si no contesta en 300 ms ni a una segunda consulta de 700 ms, aparece una notificación del sistema y las ventanas se recargan, o se recrean.
 - **Filtro de silencio y tope de duración** (`controller.ts`):
   - Se descartan las grabaciones de menos de 350 ms y las que no tienen unos 280 ms con voz (7 cuadros de 40 ms por encima del umbral de volumen).
-  - Se descarta la transcripción si es una de las frases típicas de relleno ("Gracias por ver el video", etc.) o si empieza con una.
   - A los 5 minutos de grabación se pregunta si seguir, con 30 s de gracia.
 - **Diccionario:** hasta 100 términos van a Deepgram como `keyterm`. Después de transcribir, `transcription.ts` reemplaza en el texto las "confusiones" cargadas por el término correcto.
-- **Defensas contra prompt injection en el formateo** (`polish.rs`):
+- **Defensas contra prompt injection en el formateo** (`polish/`):
   - Al dictado se le sacan las etiquetas `<transcripcion>` antes de envolverlo, para que no pueda cerrarlas antes de tiempo.
   - Además de las guardas de la sección anterior, la respuesta se rechaza si el largo supera el 160 % del original. Ese control se aplica en dictados de 40 o más letras y cifras.
   - Ante cualquier rechazo o error, se pega el texto sin formatear.

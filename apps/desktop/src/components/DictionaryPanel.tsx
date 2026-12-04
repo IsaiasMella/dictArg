@@ -18,8 +18,8 @@ import PanelHeader from "./PanelHeader";
  * al dictar.
  */
 
-/** Cómo se separan las confusiones en el campo de texto. */
-const SEPARADOR = ",";
+/** Cómo se separan las palabras en los dos campos. */
+const SEPARATOR = ",";
 
 /**
  * Tope de largo de un término, el mismo que valida `addDictionaryTerm` en `db.ts`.
@@ -27,78 +27,89 @@ const SEPARADOR = ",";
  * Está repetido acá para avisar antes de intentar guardar. El que manda es el de
  * `db.ts`: éste es una cortesía, no una validación.
  */
-const MAX_LARGO = 80;
+const MAX_LENGTH = 80;
 
-type Estado =
-  | { tipo: "cargando" }
-  | { tipo: "listo"; terminos: DictionaryTerm[] }
-  | { tipo: "error"; mensaje: string };
+type State =
+  | { type: "loading" }
+  | { type: "ready"; terms: DictionaryTerm[] }
+  | { type: "error"; message: string };
 
-type Aviso = { texto: string } | null;
+type Notice = { text: string } | null;
 
 export default function DictionaryPanel() {
-  const [estado, setEstado] = useState<Estado>({ tipo: "cargando" });
-  const [termino, setTermino] = useState("");
-  const [confusiones, setConfusiones] = useState("");
-  const [guardando, setGuardando] = useState(false);
-  const [aviso, setAviso] = useState<Aviso>(null);
+  const [state, setState] = useState<State>({ type: "loading" });
+  const [term, setTerm] = useState("");
+  const [confusions, setConfusions] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
   // `null` = no se está confirmando nada.
-  const [porBorrar, setPorBorrar] = useState<DictionaryTerm | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DictionaryTerm | null>(null);
 
-  const cargar = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      setEstado({ tipo: "listo", terminos: await listDictionary() });
+      setState({ type: "ready", terms: await listDictionary() });
     } catch (error) {
-      setEstado({ tipo: "error", mensaje: mensajeDe(error) });
+      setState({ type: "error", message: messageOf(error) });
     }
   }, []);
 
   useEffect(() => {
-    void cargar();
-  }, [cargar]);
+    void load();
+  }, [load]);
 
-  const agregar = async () => {
-    const limpio = termino.trim();
-    if (!limpio) return;
+  // Deepgram no aprovecha una lista guardada como una sola palabra: se separa acá.
+  const words = splitList(term);
 
-    if (estado.tipo !== "listo") return;
+  const add = async () => {
+    if (words.length === 0 || state.type !== "ready") return;
 
-    setGuardando(true);
-    setAviso(null);
+    if (words.some((word) => word.length > MAX_LENGTH)) {
+      setNotice({ text: `Cada palabra puede tener hasta ${MAX_LENGTH} caracteres.` });
+      return;
+    }
+
+    const misspellings = splitList(confusions);
+    if (words.length > 1 && misspellings.length > 0) {
+      setNotice({ text: "Para indicar cómo sale mal, agregá las palabras de a una." });
+      return;
+    }
+
+    setSaving(true);
+    setNotice(null);
     try {
-      const nuevo = await addDictionaryTerm(limpio, partirConfusiones(confusiones));
-      setTermino("");
-      setConfusiones("");
-      // Se inserta en memoria en vez de recargar: la base ya devolvió la fila guardada,
-      // y volver a leerla para traer lo que se acaba de escribir es sólo una espera más.
-      setEstado((previo) =>
-        previo.tipo === "listo"
-          ? { tipo: "listo", terminos: ordenar([...sinEse(previo.terminos, nuevo.termino), nuevo]) }
-          : previo,
-      );
+      for (const word of words) {
+        const added = await addDictionaryTerm(word, misspellings);
+        // Se inserta en memoria en vez de recargar: la base ya devolvió la fila guardada,
+        // y volver a leerla para traer lo que se acaba de escribir es sólo una espera más.
+        setState((previous) =>
+          previous.type === "ready"
+            ? { type: "ready", terms: sortTerms([...withoutTerm(previous.terms, added.term), added]) }
+            : previous,
+        );
+      }
+      setTerm("");
+      setConfusions("");
     } catch (error) {
-      setAviso({ texto: mensajeDe(error) });
+      setNotice({ text: messageOf(error) });
     } finally {
-      setGuardando(false);
+      setSaving(false);
     }
   };
 
-  const borrar = async (item: DictionaryTerm) => {
-    setPorBorrar(null);
-    setAviso(null);
+  const remove = async (item: DictionaryTerm) => {
+    setPendingDelete(null);
+    setNotice(null);
     try {
       await removeDictionaryTerm(item.id);
-      setEstado((previo) =>
-        previo.tipo === "listo"
-          ? { tipo: "listo", terminos: previo.terminos.filter((t) => t.id !== item.id) }
-          : previo,
+      setState((previous) =>
+        previous.type === "ready"
+          ? { type: "ready", terms: previous.terms.filter((t) => t.id !== item.id) }
+          : previous,
       );
     } catch (error) {
-      setAviso({ texto: mensajeDe(error) });
+      setNotice({ text: messageOf(error) });
     }
   };
-
-  const demasiadoLargo = termino.trim().length > MAX_LARGO;
 
   return (
     <>
@@ -108,7 +119,7 @@ export default function DictionaryPanel() {
       />
 
       <div className="panel__body scroll">
-        {estado.tipo === "cargando" && (
+        {state.type === "loading" && (
           <div className="skeleton__stack" aria-hidden="true">
             <span className="skeleton skeleton--row" />
             <span className="skeleton skeleton--row" />
@@ -116,52 +127,51 @@ export default function DictionaryPanel() {
           </div>
         )}
 
-        {estado.tipo === "error" && (
+        {state.type === "error" && (
           <>
-            <p className="notice notice--error">{estado.mensaje}</p>
+            <p className="notice notice--error">{state.message}</p>
             <div className="actions">
-              <button type="button" className="btn" onClick={() => void cargar()}>
+              <button type="button" className="btn" onClick={() => void load()}>
                 Reintentar
               </button>
             </div>
           </>
         )}
 
-        {estado.tipo === "listo" && (
+        {state.type === "ready" && (
           <>
             <div className="termform">
               <div className="termform__fields">
                 <input
                   type="text"
                   className="input input--boxed"
-                  placeholder="Cómo se escribe (Kubernetes, PostgreSQL, Mendoza)"
-                  value={termino}
+                  placeholder="Cómo se escribe. Si son varias, separalas con comas"
+                  value={term}
                   spellCheck={false}
-                  maxLength={MAX_LARGO}
-                  onChange={(event) => setTermino(event.target.value)}
+                  onChange={(event) => setTerm(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") void agregar();
+                    if (event.key === "Enter") void add();
                   }}
                 />
                 <input
                   type="text"
                   className="input input--boxed"
                   placeholder="Cómo suele salir mal, separado por comas (opcional)"
-                  value={confusiones}
+                  value={confusions}
                   spellCheck={false}
-                  onChange={(event) => setConfusiones(event.target.value)}
+                  onChange={(event) => setConfusions(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") void agregar();
+                    if (event.key === "Enter") void add();
                   }}
                 />
               </div>
               <button
                 type="button"
                 className="btn btn--primary"
-                disabled={guardando || termino.trim() === "" || demasiadoLargo}
-                onClick={() => void agregar()}
+                disabled={saving || words.length === 0}
+                onClick={() => void add()}
               >
-                {guardando ? "Agregando…" : "Agregar"}
+                {saving ? "Agregando…" : "Agregar"}
               </button>
             </div>
 
@@ -172,13 +182,13 @@ export default function DictionaryPanel() {
               corrige en cada dictado.
             </p>
 
-            {aviso && (
+            {notice && (
               <div className="notice notice--error">
-                {aviso.texto}
+                {notice.text}
               </div>
             )}
 
-            {estado.terminos.length === 0 ? (
+            {state.terms.length === 0 ? (
               <div className="empty">
                 <span className="empty__soon">
                   <BookIcon />
@@ -191,13 +201,13 @@ export default function DictionaryPanel() {
               </div>
             ) : (
               <div className="terms">
-                {estado.terminos.map((item) => (
+                {state.terms.map((item) => (
                   <div className="term" key={item.id}>
                     <div className="term__body">
-                      <span className="term__word">{item.termino}</span>
-                      {item.confusiones.length > 0 ? (
+                      <span className="term__word">{item.term}</span>
+                      {item.confusions.length > 0 ? (
                         <span className="term__confusions">
-                          en vez de {item.confusiones.join(", ")}
+                          en vez de {item.confusions.join(", ")}
                         </span>
                       ) : (
                         <span className="term__confusions term__confusions--empty">
@@ -208,8 +218,8 @@ export default function DictionaryPanel() {
                     <button
                       type="button"
                       className="rowbtn rowbtn--danger"
-                      aria-label={`Borrar ${item.termino}`}
-                      onClick={() => setPorBorrar(item)}
+                      aria-label={`Borrar ${item.term}`}
+                      onClick={() => setPendingDelete(item)}
                     >
                       <TrashIcon />
                     </button>
@@ -218,9 +228,9 @@ export default function DictionaryPanel() {
               </div>
             )}
 
-            {estado.tipo === "listo" && estado.terminos.length > 0 && (
+            {state.type === "ready" && state.terms.length > 0 && (
               <p className="listfoot">
-                {estado.terminos.length === 1 ? "1 palabra" : `${estado.terminos.length} palabras`}
+                {state.terms.length === 1 ? "1 palabra" : `${state.terms.length} palabras`}
               </p>
             )}
           </>
@@ -228,39 +238,39 @@ export default function DictionaryPanel() {
       </div>
 
       <ConfirmDialog
-        open={porBorrar !== null}
+        open={pendingDelete !== null}
         danger
         title="Borrar del diccionario"
         body={
           <>
-            <strong>{porBorrar?.termino}</strong> deja de corregirse en los dictados que
+            <strong>{pendingDelete?.term}</strong> deja de corregirse en los dictados que
             vengan. Los que ya están en el historial no cambian.
           </>
         }
         confirmLabel="Borrar"
-        onConfirm={() => porBorrar && void borrar(porBorrar)}
-        onCancel={() => setPorBorrar(null)}
+        onConfirm={() => pendingDelete && void remove(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
       />
     </>
   );
 }
 
 /**
- * Las confusiones, tal cual se escriben en el campo.
+ * Lo que se escribió en un campo, separado.
  *
  * Se parte por coma y no por espacio porque una confusión puede tener espacios
- * adentro: "Postgres QL" es exactamente el caso para el que existe la capa 2.
+ * adentro, como "Postgres QL".
  */
-function partirConfusiones(crudo: string): string[] {
-  return crudo
-    .split(SEPARADOR)
-    .map((parte) => parte.trim())
+function splitList(raw: string): string[] {
+  return raw
+    .split(SEPARATOR)
+    .map((part) => part.trim())
     .filter(Boolean);
 }
 
 /** Alfabético, para que el término recién agregado quede en su lugar y no al final. */
-function ordenar(terminos: DictionaryTerm[]): DictionaryTerm[] {
-  return [...terminos].sort((a, b) => a.termino.localeCompare(b.termino, "es"));
+function sortTerms(terms: DictionaryTerm[]): DictionaryTerm[] {
+  return [...terms].sort((a, b) => a.term.localeCompare(b.term, "es"));
 }
 
 /**
@@ -270,10 +280,10 @@ function ordenar(terminos: DictionaryTerm[]): DictionaryTerm[] {
  * las confusiones y devuelve **la misma fila**. Sin esto quedaría duplicada en pantalla
  * hasta la próxima recarga.
  */
-function sinEse(terminos: DictionaryTerm[], termino: string): DictionaryTerm[] {
-  return terminos.filter((t) => t.termino.toLowerCase() !== termino.toLowerCase());
+function withoutTerm(terms: DictionaryTerm[], term: string): DictionaryTerm[] {
+  return terms.filter((t) => t.term.toLowerCase() !== term.toLowerCase());
 }
 
-function mensajeDe(error: unknown): string {
+function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

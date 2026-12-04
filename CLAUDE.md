@@ -5,8 +5,8 @@ App de escritorio para Windows que dicta por voz y pega el texto donde está el 
 ## Estructura
 
 - `apps/desktop/src/`: interfaz. `main.tsx` y `App.tsx` son la ventana principal, `pill.tsx` la pastilla flotante. La máquina de estados del dictado está en `state/controller.ts`; el acceso a SQLite, en `lib/db.ts`.
-- `apps/desktop/src-tauri/src/`: Rust. Atajo global (`hotkey.rs`, `shortcut.rs`), transcripción (`stt.rs`), formateo (`polish.rs`), comandos del dictado (`dictation.rs`), pegado (`inject.rs`, `focus.rs`), migraciones (`db.rs`), keys (`keys.rs`, `secret.rs`).
-- `apps/desktop/scripts/`: `dev.mjs` (modo desarrollo) y `empaquetar.mjs` (instalador).
+- `apps/desktop/src-tauri/src/`: Rust. Atajo global (`hotkey.rs`, `shortcut.rs`), transcripción (`stt.rs`), formateo (`polish/`), comandos del dictado (`dictation.rs`), pegado (`inject.rs`, `focus.rs`), pastilla siempre arriba (`topmost.rs`), migraciones (`db.rs`), keys (`keys.rs`, `secret.rs`).
+- `apps/desktop/scripts/`: `dev.mjs` (modo desarrollo) y `package.mjs` (instalador).
 - `.githooks/pre-commit`: frena commits con credenciales.
 - `.github/workflows/ci.yml`: CI en Windows en cada push y PR.
 

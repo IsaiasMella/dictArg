@@ -45,6 +45,18 @@ export interface MonthUse {
   cost: number;
 }
 
+export interface DayUse {
+  dictations: number;
+  seconds: number;
+  cost: number;
+}
+
+/** Uno o varios días seguidos, para un gráfico. Las fechas son claves `YYYY-MM-DD`. */
+export interface Point extends DayUse {
+  from: string;
+  to: string;
+}
+
 export interface Metrics {
   /** Totales de todo lo que hay guardado. */
   total: Period;
@@ -87,6 +99,8 @@ export interface Metrics {
   /** Segundos de audio por día, entre los días en que dictaste. */
   secondsPerActiveDay: number;
 
+  /** Uso por día local. Los días sin dictados no están. */
+  days: Map<string, DayUse>;
   durations: Bucket[];
   hours: Bucket[];
   weekdays: Bucket[];
@@ -97,7 +111,7 @@ export interface Metrics {
 const EMPTY_PERIOD: Period = { dictations: 0, seconds: 0, words: 0, cost: 0 };
 
 /** `YYYY-MM-DD` del día local: la clave con la que se agrupa por día. */
-function dayKey(date: Date): string {
+export function dayKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
@@ -134,6 +148,30 @@ function since(days: number, now: Date): Date {
   return start;
 }
 
+/**
+ * El uso en `count` tramos de `size` días, terminando en `end`.
+ *
+ * Incluye los días sin dictados: un gráfico que los saltea junta días que no son
+ * seguidos.
+ */
+export function series(days: Map<string, DayUse>, count: number, size: number, end: Date): Point[] {
+  const cursor = startOfDay(end);
+  cursor.setDate(cursor.getDate() - count * size + 1);
+
+  return Array.from({ length: count }, () => {
+    const point: Point = { from: dayKey(cursor), to: "", dictations: 0, seconds: 0, cost: 0 };
+    for (let i = 0; i < size; i += 1) {
+      point.to = dayKey(cursor);
+      const day = days.get(point.to);
+      point.dictations += day?.dictations ?? 0;
+      point.seconds += day?.seconds ?? 0;
+      point.cost += day?.cost ?? 0;
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return point;
+  });
+}
+
 export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | null {
   if (rows.length === 0) return null;
 
@@ -146,7 +184,7 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
   const weekStart = since(7, now);
   const monthStart = since(30, now);
 
-  const byDay = new Map<string, { dictations: number; seconds: number }>();
+  const byDay = new Map<string, DayUse>();
   const byModel = new Map<string, ModelUse>();
   const byMonth = new Map<string, MonthUse>();
   const hours = new Array(24).fill(0);
@@ -155,12 +193,8 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
   const durations = [0, 0, 0, 0];
   const lengths: number[] = [];
 
-  // Se inicializan en null y se llenan con la primera fecha **válida**.
-  //
-  // Antes arrancaban con `new Date(rows[0].createdAt)` sin validar. Un `created_at`
-  // corrupto en la primera fila dejaba `firstAt` en `Invalid Date`, y a partir de ahí
-  // todas las comparaciones daban falso en silencio: `daysSinceFirst` quedaba `NaN` y
-  // se propagaba a la proyección de costo y a la adherencia del informe.
+  // Se llenan con la primera fecha **válida**: un `created_at` corrupto contagiaría
+  // `NaN` a todo lo que se calcula a partir de acá.
   let firstAt: Date | null = null;
   let lastAt: Date | null = null;
 
@@ -177,12 +211,12 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
     if (at >= monthStart) accumulate(month, row);
 
     const key = dayKey(at);
-    const day = byDay.get(key) ?? { dictations: 0, seconds: 0 };
+    const cost = costOf(row.seconds, row.model);
+    const day = byDay.get(key) ?? { dictations: 0, seconds: 0, cost: 0 };
     day.dictations += 1;
     day.seconds += row.seconds;
+    day.cost += cost;
     byDay.set(key, day);
-
-    const cost = costOf(row.seconds, row.model);
 
     const model = byModel.get(row.model) ?? {
       model: row.model || "(sin registrar)",
@@ -282,6 +316,7 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
     // contesta "cuánto grabo por día" es el de los días en que efectivamente se dicta.
     // Contra los días corridos, un fin de semana sin trabajar lo hunde a la mitad.
     secondsPerActiveDay: activeDays > 0 ? total.seconds / activeDays : 0,
+    days: byDay,
     durations: [
       { label: "menos de 10 s", value: durations[0] },
       { label: "10 a 30 s", value: durations[1] },

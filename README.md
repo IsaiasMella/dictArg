@@ -1,4 +1,4 @@
-# Dictarg
+# dictArg
 
 App de escritorio para Windows que dicta por voz y pega el texto en la aplicación donde tenés el cursor. Apretás `Ctrl + Windows`, hablás, volvés a apretar y el texto aparece.
 
@@ -57,7 +57,7 @@ npm run build
 Genera el instalador NSIS en:
 
 ```
-apps/desktop/src-tauri/target/release/bundle/nsis/Dictarg_<versión>_x64-setup.exe
+apps/desktop/src-tauri/target/release/bundle/nsis/dictArg_<versión>_x64-setup.exe
 ```
 
 La versión es la del campo `version` de `apps/desktop/src-tauri/tauri.conf.json`. El ejecutable suelto queda en `apps/desktop/src-tauri/target/release/voice.exe`.
@@ -78,7 +78,7 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 apps/desktop/
   src/          interfaz: ventana principal y pastilla flotante (React + TypeScript)
   src-tauri/    Rust: atajo global, transcripción, formateo, portapapeles, SQLite
-  scripts/      dev.mjs (modo desarrollo) y empaquetar.mjs (instalador)
+  scripts/      dev.mjs (modo desarrollo) y package.mjs (instalador)
 .github/workflows/ci.yml
 .githooks/pre-commit
 .env.example

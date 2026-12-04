@@ -35,14 +35,11 @@ pub fn get_autostart(app: AppHandle) -> AutostartStatus {
 ///
 /// Corre en cada arranque y no una sola vez en el primero. El motivo es que el
 /// registro se pierde sin que nadie lo toque: un instalador que reescribe la entrada,
-/// una herramienta de "optimizar el inicio", una restauración del sistema. Verificar
-/// cuesta una lectura del registro y evita un modo de falla que ya pasó —la app
-/// simplemente no está cuando se prende la máquina—, que es el peor posible para
-/// alguien que abre el día dictando.
+/// una herramienta de "optimizar el inicio", una restauración del sistema.
 ///
 /// **En `tauri dev` no hace nada.** Ahí el ejecutable que se registraría es el binario
 /// de debug, que depende del servidor de Vite: al bootear abriría una ventana vacía.
-pub fn asegurar(app: &AppHandle) {
+pub fn ensure_enabled(app: &AppHandle) {
     if cfg!(debug_assertions) {
         return;
     }
@@ -58,7 +55,7 @@ pub fn asegurar(app: &AppHandle) {
         return;
     }
 
-    // Un fallo acá no puede tumbar el arranque: que Voice no quede registrado es una
+    // Un fallo acá no puede tumbar el arranque: que la app no quede registrado es una
     // molestia, que no abra es el producto roto.
     if let Err(e) = manager.enable() {
         eprintln!("[dictarg] no se pudo registrar el arranque automático: {e}");
@@ -79,7 +76,7 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<AutostartStatus, S
         format!("No se pudo {verb} el inicio automático: {e}")
     })?;
 
-    // Se guarda la **decisión**, no el estado: es lo que hace que `asegurar` no vuelva
+    // Se guarda la **decisión**, no el estado: es lo que hace que `ensure_enabled` no vuelva
     // a prenderlo en el próximo arranque. Un fallo al guardar no invalida el cambio,
     // que ya está aplicado en el sistema operativo.
     let mut prefs = crate::settings::load(&app);

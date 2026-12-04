@@ -1,21 +1,17 @@
-/**
- * Acá vive la instrucción que antes ocupaba el subtítulo de Inicio: se lee una
- * vez y después estorba, así que su lugar es este y no la pantalla de arranque.
- */
 import { useState } from "react";
 
 import { openContact, type ContactLink } from "../lib/bridge";
 import PanelHeader from "./PanelHeader";
 
 export default function HelpPanel({ shortcut }: { shortcut: string }) {
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const abrir = async (link: ContactLink) => {
-    setAviso(null);
+  const open = async (link: ContactLink) => {
+    setNotice(null);
     try {
       await openContact(link);
     } catch (error) {
-      setAviso(typeof error === "string" ? error : String(error));
+      setNotice(typeof error === "string" ? error : String(error));
     }
   };
 
@@ -78,14 +74,14 @@ export default function HelpPanel({ shortcut }: { shortcut: string }) {
         Contanos qué te pasó. Sirve más un «esto me resultó incómodo» que un reporte perfecto.
       </p>
       <div className="actions">
-        <button type="button" className="btn" onClick={() => void abrir("issues")}>
+        <button type="button" className="btn" onClick={() => void open("issues")}>
           Reportar un problema en GitHub
         </button>
-        <button type="button" className="btn" onClick={() => void abrir("linkedin")}>
+        <button type="button" className="btn" onClick={() => void open("linkedin")}>
           LinkedIn
         </button>
       </div>
-      {aviso && <p className="setting__note setting__note--warn">{aviso}</p>}
+      {notice && <p className="setting__note setting__note--warn">{notice}</p>}
       </div>
     </>
   );

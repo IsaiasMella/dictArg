@@ -1,4 +1,4 @@
-// Arranca el modo desarrollo, bajando primero cualquier Dictarg que esté corriendo.
+// Arranca el modo desarrollo, bajando primero cualquier dictArg que esté corriendo.
 //
 // Sin esto, `tauri dev` con la app instalada abierta parece no hacer nada: el
 // plugin de instancia única detecta el arranque duplicado, le pasa el foco a la

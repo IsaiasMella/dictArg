@@ -49,17 +49,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn linkedin_abre_el_perfil() {
+    fn linkedin_opens_the_profile() {
         assert_eq!(Link::Linkedin.url(), Ok("https://www.linkedin.com/in/isaias-mella/"));
     }
 
     #[test]
-    fn github_abre_los_issues_del_repo() {
+    fn github_opens_the_repo_issues() {
         assert_eq!(Link::Issues.url(), Ok("https://github.com/IsaiasMella/dictArg/issues"));
     }
 
     #[test]
-    fn los_dos_links_son_https() {
+    fn both_links_are_https() {
         for link in [Link::Issues, Link::Linkedin] {
             assert!(link.url().is_ok_and(|url| url.starts_with("https://")), "{link:?}");
         }

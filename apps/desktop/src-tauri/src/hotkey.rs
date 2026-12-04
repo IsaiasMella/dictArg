@@ -1,7 +1,7 @@
 //! Atajo global por hook de teclado de bajo nivel (Windows).
 //!
-//! Reemplaza a `RegisterHotKey`, que tiene dos límites que para este producto no
-//! son negociables:
+//! No usa `RegisterHotKey` porque tiene dos límites que para este producto no son
+//! negociables:
 //!
 //! 1. **Exige una tecla final.** Combinaciones de solo modificadores —`Ctrl+Win`,
 //!    la que usa Wispr Flow— no se pueden expresar.
@@ -269,10 +269,7 @@ fn handle_key(vk: u32, down: bool) -> bool {
     //
     // Sólo cuenta como cancelación si hay un modificador apretado, o sea si la
     // tecla forma parte de un acorde (`Ctrl+C`). Escribir texto suelto no tiene
-    // nada que ver con el atajo, y marcarlo igual dejaba la marca encendida:
-    // como sólo se apaga al soltar un modificador, y al escribir no hay ninguno
-    // apretado, la primera pulsación del atajo después de tipear se perdía
-    // entera y había que repetirla.
+    // nada que ver con el atajo: marcarlo haría que se pierda la pulsación siguiente.
     if combo.key.is_none() {
         if down && pressed.any_modifier() {
             pressed.fired = true;
@@ -315,13 +312,8 @@ struct Action {
 
 /// Cola hacia el hilo que emite los eventos.
 ///
-/// Antes `fire` y `release` abrían un hilo cada uno. Dos hilos recién creados no
-/// tienen ningún orden garantizado entre sí, y en una pulsación corta —apretar y
-/// soltar casi al mismo tiempo, que es lo normal manteniendo apretado para
-/// hablar— el `stop` podía llegar **antes** que el `start`: el `stop` se
-/// descartaba por llegar con el dictado todavía en reposo y el `start` dejaba
-/// grabando algo que ya nadie iba a frenar. Un único hilo consumidor conserva el
-/// orden en que ocurrieron las teclas.
+/// Un único hilo consumidor conserva el orden de las teclas: con uno por evento, en una
+/// pulsación corta el `stop` podría llegar antes que el `start` y dejar grabando.
 static ACTIONS: Mutex<Option<std::sync::mpsc::Sender<Action>>> = Mutex::new(None);
 
 fn start_dispatcher() {
@@ -450,11 +442,10 @@ pub fn install(app: AppHandle) {
 mod tests {
     use super::*;
 
-    /// El default del producto. Si `parse` deja de aceptarlo, Voice se queda sin su
-    /// única forma de invocarse — y el síntoma es que el atajo "no anda", sin más
-    /// información. Por eso es el primer test del archivo.
+    /// El default del producto. Si `parse` deja de aceptarlo, la app se queda sin
+    /// su única forma de invocarse.
     #[test]
-    fn acepta_el_atajo_por_defecto() {
+    fn accepts_the_default_shortcut() {
         let combo = parse(crate::shortcut::DEFAULT_SHORTCUT).expect("Ctrl+Super tiene que parsear");
         assert!(combo.ctrl);
         assert!(combo.win);
@@ -464,13 +455,13 @@ mod tests {
     }
 
     #[test]
-    fn acepta_dos_modificadores_sin_tecla() {
+    fn accepts_two_modifiers_without_a_key() {
         assert!(parse("Ctrl+Alt").is_some());
         assert!(parse("Alt+Shift").is_some());
     }
 
     #[test]
-    fn rechaza_un_modificador_suelto() {
+    fn rejects_a_single_modifier() {
         // Un solo modificador sin tecla se tragaría esa tecla siempre: el teclado
         // quedaría inusable.
         assert_eq!(parse("Ctrl"), None);
@@ -479,39 +470,39 @@ mod tests {
     }
 
     #[test]
-    fn rechaza_una_tecla_sin_modificador() {
+    fn rejects_a_key_without_modifier() {
         assert_eq!(parse("Space"), None);
         assert_eq!(parse("F5"), None);
         assert_eq!(parse("A"), None);
     }
 
     #[test]
-    fn acepta_un_modificador_mas_tecla() {
+    fn accepts_a_modifier_plus_key() {
         let combo = parse("Ctrl+Alt+Space").expect("tiene que parsear");
         assert!(combo.ctrl && combo.alt);
         assert_eq!(combo.key, Some(0x20));
     }
 
     #[test]
-    fn los_alias_de_cada_modificador_son_equivalentes() {
+    fn modifier_aliases_are_equivalent() {
         // La interfaz escribe "Super", la documentación dice "Win" y los usuarios de
         // Mac escriben "Cmd". Los tres tienen que dar la misma combinación.
-        let esperado = parse("Ctrl+Super");
-        assert_eq!(parse("Ctrl+Win"), esperado);
-        assert_eq!(parse("Ctrl+Meta"), esperado);
-        assert_eq!(parse("Ctrl+Cmd"), esperado);
-        assert_eq!(parse("Control+Command"), esperado);
+        let expected = parse("Ctrl+Super");
+        assert_eq!(parse("Ctrl+Win"), expected);
+        assert_eq!(parse("Ctrl+Meta"), expected);
+        assert_eq!(parse("Ctrl+Cmd"), expected);
+        assert_eq!(parse("Control+Command"), expected);
         assert_eq!(parse("Alt+Space"), parse("Option+Space"));
     }
 
     #[test]
-    fn no_distingue_mayusculas_ni_espacios() {
+    fn ignores_case_and_spaces() {
         assert_eq!(parse("ctrl+super"), parse("CTRL+SUPER"));
         assert_eq!(parse(" Ctrl + Super "), parse("Ctrl+Super"));
     }
 
     #[test]
-    fn rechaza_dos_teclas_finales() {
+    fn rejects_two_final_keys() {
         // "Ctrl+A+B" no es una combinación: es un error de tipeo, y aceptarlo
         // silenciosamente registraría algo que el usuario no pidió.
         assert_eq!(parse("Ctrl+A+B"), None);
@@ -519,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn rechaza_lo_vacio_y_lo_malformado() {
+    fn rejects_empty_and_malformed_input() {
         assert_eq!(parse(""), None);
         assert_eq!(parse("+"), None);
         assert_eq!(parse("Ctrl+"), None);
@@ -527,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn las_teclas_de_funcion_van_de_f1_a_f24() {
+    fn function_keys_go_from_f1_to_f24() {
         assert_eq!(parse("Ctrl+F1").and_then(|c| c.key), Some(0x70));
         assert_eq!(parse("Ctrl+F24").and_then(|c| c.key), Some(0x70 + 23));
         // F25 no existe: no hay que tomarlo como si fuera otra cosa.
@@ -536,9 +527,9 @@ mod tests {
     }
 
     #[test]
-    fn is_usable_pide_dos_modificadores_solo_cuando_no_hay_tecla() {
-        let solo_ctrl = Combo { ctrl: true, ..Default::default() };
-        assert!(!solo_ctrl.is_usable());
+    fn is_usable_needs_two_modifiers_only_without_a_key() {
+        let only_ctrl = Combo { ctrl: true, ..Default::default() };
+        assert!(!only_ctrl.is_usable());
 
         let ctrl_win = Combo { ctrl: true, win: true, ..Default::default() };
         assert!(ctrl_win.is_usable());
@@ -546,7 +537,7 @@ mod tests {
         let ctrl_space = Combo { ctrl: true, key: Some(0x20), ..Default::default() };
         assert!(ctrl_space.is_usable());
 
-        let solo_tecla = Combo { key: Some(0x20), ..Default::default() };
-        assert!(!solo_tecla.is_usable());
+        let only_key = Combo { key: Some(0x20), ..Default::default() };
+        assert!(!only_key.is_usable());
     }
 }

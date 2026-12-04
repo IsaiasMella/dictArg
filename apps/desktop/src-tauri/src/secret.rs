@@ -5,11 +5,6 @@
 //! un Linux headless o sin `gnome-keyring`— cae a un archivo en el directorio de
 //! config de la app, con permisos restringidos en Unix. La UI muestra cuál de los
 //! dos está en uso para que la degradación no sea silenciosa.
-//!
-//! **Todo acá es por cuenta.** Hubo una versión en la que la única función que
-//! escribía tenía la cuenta de Groq clavada adentro: la interfaz podía guardar la
-//! credencial del formateo —que es opcional— y no la de la transcripción, que es
-//! la que hace falta para dictar.
 
 use std::fs;
 use std::path::PathBuf;
@@ -47,7 +42,7 @@ fn read_fallback_file(app: &AppHandle) -> Map<String, Value> {
     fallback_path(app)
         .ok()
         .and_then(|p| fs::read(p).ok())
-        .and_then(|bruto| crate::dpapi::descifrar(&bruto))
+        .and_then(|raw| crate::dpapi::decrypt(&raw))
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_default()
@@ -57,9 +52,9 @@ fn read_fallback_file(app: &AppHandle) -> Map<String, Value> {
 ///
 /// En Windows va por DPAPI, atado a la cuenta de usuario. En el resto va en claro con
 /// permisos `0600`, que es lo que corresponde ahí.
-fn write_fallback_file(path: &PathBuf, contenido: &str) -> Result<(), String> {
-    let bytes = crate::dpapi::cifrar(contenido)
-        .unwrap_or_else(|| contenido.as_bytes().to_vec());
+fn write_fallback_file(path: &PathBuf, content: &str) -> Result<(), String> {
+    let bytes = crate::dpapi::encrypt(content)
+        .unwrap_or_else(|| content.as_bytes().to_vec());
 
     fs::write(path, bytes).map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))?;
 
@@ -74,21 +69,18 @@ fn write_fallback_file(path: &PathBuf, contenido: &str) -> Result<(), String> {
 fn read_fallback_for(app: &AppHandle, account: &str) -> Option<String> {
     let file = read_fallback_file(app);
 
-    let mut candidatos = vec![account];
+    let mut candidates = vec![account];
     if account == crate::keys::GROQ_ACCOUNT {
-        candidatos.push(LEGACY_GROQ_FIELD);
+        candidates.push(LEGACY_GROQ_FIELD);
     }
 
-    candidatos
+    candidates
         .into_iter()
-        .find_map(|campo| file.get(campo).and_then(Value::as_str).map(str::to_string))
+        .find_map(|field| file.get(field).and_then(Value::as_str).map(str::to_string))
         .filter(|s| !s.is_empty())
 }
 
 /// Escribe una credencial en el archivo, **conservando las de los otros proveedores**.
-///
-/// Antes se reescribía el archivo entero con un solo campo. Con un solo proveedor eso
-/// no se notaba; con dos, guardar la key de uno borraba silenciosamente la del otro.
 fn write_fallback(app: &AppHandle, account: &str, key: &str) -> Result<(), String> {
     let path = fallback_path(app)?;
 
@@ -144,11 +136,11 @@ pub fn storage_kind(app: &AppHandle, provider: crate::keys::Provider) -> String 
 
     let account = provider.account();
 
-    let en_llavero = entry_for(account)
+    let in_keyring = entry_for(account)
         .and_then(|e| e.get_password().map_err(|e| e.to_string()))
         .is_ok_and(|key| !key.is_empty());
 
-    if en_llavero {
+    if in_keyring {
         return "keyring".to_string();
     }
     if read_fallback_for(app, account).is_some() {
@@ -161,16 +153,16 @@ pub fn storage_kind(app: &AppHandle, provider: crate::keys::Provider) -> String 
 ///
 /// Es la primitiva que usa `set_api_key`. Todos los secretos del cliente pasan por
 /// acá, que es lo que hace que "dónde vive un secreto" sea una sola decisión.
-pub fn guardar_en_cuenta(app: &AppHandle, account: &str, valor: &str) -> Result<String, String> {
-    let valor = valor.trim();
-    if valor.is_empty() {
+pub fn store_account(app: &AppHandle, account: &str, value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() {
         return Err("El valor está vacío.".to_string());
     }
 
-    match entry_for(account).and_then(|e| e.set_password(valor).map_err(|e| e.to_string())) {
+    match entry_for(account).and_then(|e| e.set_password(value).map_err(|e| e.to_string())) {
         Ok(()) => Ok("keyring".to_string()),
         Err(keyring_err) => {
-            write_fallback(app, account, valor).map_err(|file_err| {
+            write_fallback(app, account, value).map_err(|file_err| {
                 format!("no se pudo guardar (llavero: {keyring_err}; archivo: {file_err})")
             })?;
             Ok("file".to_string())
@@ -179,7 +171,7 @@ pub fn guardar_en_cuenta(app: &AppHandle, account: &str, valor: &str) -> Result<
 }
 
 /// Borra el secreto de una cuenta, sin tocar los de las otras.
-pub fn borrar_cuenta(app: &AppHandle, account: &str) -> Result<(), String> {
+pub fn delete_account(app: &AppHandle, account: &str) -> Result<(), String> {
     if let Ok(e) = entry_for(account) {
         let _ = e.delete_password();
     }
@@ -193,12 +185,12 @@ pub fn set_api_key(
     provider: crate::keys::Provider,
     key: String,
 ) -> Result<String, String> {
-    guardar_en_cuenta(&app, provider.account(), &key)
+    store_account(&app, provider.account(), &key)
         .map_err(|e| if e.contains("vacío") { "La API key está vacía.".to_string() } else { e })
 }
 
 /// Borra la credencial de un proveedor, sin tocar la del otro.
 #[tauri::command]
 pub fn delete_api_key(app: AppHandle, provider: crate::keys::Provider) -> Result<(), String> {
-    borrar_cuenta(&app, provider.account())
+    delete_account(&app, provider.account())
 }

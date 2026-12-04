@@ -11,8 +11,8 @@ import {
 } from "../lib/bridge";
 import { pruneOldTranscriptions, saveTranscription } from "../lib/db";
 import { EVENTS } from "../lib/events";
-import { sonar } from "../lib/sonidos";
-import { providerKeys, transcribe, type ProviderKeys } from "../lib/transcription";
+import { playSound } from "../lib/sounds";
+import { providerKeys, transcribe, type DictationResult, type ProviderKeys } from "../lib/transcription";
 import {
   DictationError,
   INITIAL_SNAPSHOT,
@@ -37,9 +37,8 @@ export const MIN_CLIP_MS = 350;
 /**
  * Tope de duración de un clip antes de preguntar si sigue.
  *
- * Sin tope, un atajo apretado sin querer —o un "frená" que se pierde— genera un clip
- * de una hora que se sube entero y se paga entero. El único freno era el 413 del
- * proveedor, que llega **después** de subir todo.
+ * Sin tope, un atajo apretado sin querer genera un clip de una hora que se sube
+ * entero y se paga entero.
  */
 export const MAX_CLIP_MS = 5 * 60 * 1000;
 
@@ -55,15 +54,10 @@ export const CLIP_GRACE_MS = 30 * 1000;
 /**
  * Cuándo se considera que hubo voz.
  *
- * Whisper **alucina con audio vacío**: ante silencio devuelve frases de relleno
- * («Gracias», «Subtítulos por la comunidad») que terminan pegadas en el
- * documento. Un umbral de volumen solo no alcanza, porque el ruido de sala de un
- * micrófono común queda justo en el mismo nivel que ese umbral.
- *
- * Lo que sí distingue voz de ruido es la **persistencia**: el ruido de fondo es
- * parejo y bajo, la voz sube por encima durante cientos de milisegundos
- * seguidos. Por eso se cuentan cuadros por encima del piso en vez de mirar el
- * pico, que un solo golpe al escritorio ya alcanzaría para superar.
+ * Un umbral de volumen solo no alcanza: el ruido de sala de un micrófono común queda
+ * justo en ese nivel. Lo que distingue a la voz es la **persistencia**, así que se
+ * cuentan cuadros por encima del piso en vez de mirar el pico, que un golpe al
+ * escritorio ya supera.
  */
 const VOICE_FLOOR = 0.14;
 /** Cuadros con voz que hacen falta. A 40 ms cada uno, esto son ~280 ms. */
@@ -100,9 +94,7 @@ export class DictationController {
   /**
    * Llegó un "frená" mientras la grabación todavía estaba arrancando.
    *
-   * Se anota en vez de descartarlo: perderlo dejaba la grabación corriendo sola
-   * hasta que alguien apretara el atajo de nuevo, con el cronómetro sumando
-   * minutos en la pastilla.
+   * Se anota en vez de descartarlo: perderlo dejaría la grabación corriendo sola.
    */
   private pendingStop = false;
   /** Mientras la UI captura un atajo nuevo, el actual no debe dictar. */
@@ -233,11 +225,8 @@ export class DictationController {
   /**
    * Silencia el atajo mientras la interfaz captura uno nuevo.
    *
-   * Antes se liberaba el atajo en el sistema operativo, y eso tenía un efecto
-   * feo: con el atajo suelto, Windows recuperaba Alt+Espacio —su combinación
-   * para el menú de la ventana— y lo abría encima de la configuración.
-   * Manteniéndolo registrado, el sistema lo sigue interceptando y acá
-   * simplemente no hacemos nada con él.
+   * El atajo sigue registrado en el sistema a propósito: si se liberara, Windows
+   * recuperaría Alt+Espacio y abriría el menú de la ventana encima de Ajustes.
    */
   setCapturing(capturing: boolean): void {
     this.capturing = capturing;
@@ -285,11 +274,10 @@ export class DictationController {
       this.setState("recording", { startedAt });
       // Recién ahora, con la grabación andando: antes podría confirmar un arranque que
       // después falla. Suena con el micrófono abierto y puede colarse en el clip; lo
-      // que lo vuelve inofensivo está en `NOTAS` de `sonidos.ts`.
-      void sonar("inicio", settings.playSounds);
-      // La pastilla se posicionaba una sola vez, en el arranque de la app. Entre
-      // grabación y grabación pudo cambiar la resolución o desconectarse el monitor
-      // donde estaba.
+      // que lo vuelve inofensivo está en `NOTES` de `sounds.ts`.
+      void playSound("start", settings.playSounds);
+      // Entre grabación y grabación pudo cambiar la resolución o desconectarse el
+      // monitor donde estaba la pastilla.
       void placePill();
       this.startLevelFeed();
       this.armClipCap();
@@ -350,7 +338,7 @@ export class DictationController {
       // Con el grabador ya cerrado y no al pasar a "processing", que es un instante
       // antes: ahí todavía graba, y el sonido quedaría pegado al final del clip que se
       // manda a transcribir.
-      void sonar("fin", settings.playSounds);
+      void playSound("end", settings.playSounds);
 
       if (clip.durationMs < MIN_CLIP_MS) {
         this.setState("idle");
@@ -364,24 +352,22 @@ export class DictationController {
       }
 
       // Un solo paso: transcribir y formatear los resuelve Rust.
-      const dictado = await transcribe(clip.blob, settings.language);
+      const dictation = await transcribe(clip.blob, settings.language);
 
-      // Un texto vacío es la respuesta cuando no se escuchó voz. El filtro de
-      // alucinaciones queda igual: cuesta nada y cubre al proveedor que devuelva
-      // relleno en vez de nada.
-      if (!dictado.texto || isHallucination(dictado.texto)) {
+      // Un texto vacío es la respuesta cuando no se escuchó voz.
+      if (!dictation.text) {
         this.setState("error", { message: "No se escuchó nada." });
         this.lingerToIdle(SILENCE_LINGER_MS);
         return;
       }
 
-      const text = dictado.texto;
+      const text = dictation.text;
 
       // El modelo lo informa quien transcribió, no una preferencia guardada.
       // Guardarlo por fila es lo que permite cotizar el historial viejo a lo que
       // costó entonces, aunque hoy se transcriba con otro.
-      await guardarYPegar(
-        () => this.archive(text, clip.durationMs / 1000, dictado.modelo),
+      await saveAndPaste(
+        () => this.archive(dictation, clip.durationMs / 1000),
         () => injectText(text, settings.restoreClipboard),
       );
       this.setState("success", { message: preview(text) });
@@ -400,9 +386,13 @@ export class DictationController {
    * Deliberadamente no propaga errores: corre antes de pegar, y un problema con la
    * base no puede impedir que el texto llegue a la app del usuario.
    */
-  private async archive(text: string, durationSeconds: number, model: string): Promise<boolean> {
+  private async archive(dictation: DictationResult, durationSeconds: number): Promise<boolean> {
     try {
-      await saveTranscription({ text, durationSeconds, model });
+      await saveTranscription({
+        text: dictation.text,
+        durationSeconds,
+        model: dictation.model,
+      });
     } catch (error) {
       console.error("[dictarg] no se pudo guardar en el historial:", error);
       return false;
@@ -460,9 +450,7 @@ export class DictationController {
     this.setState("recording", { startedAt: this.snapshot.startedAt, cutsAt });
 
     this.clipGrace = window.setTimeout(() => {
-      // Nadie contestó. Se corta y **se transcribe lo grabado**: la persona habló,
-      // y descartar el audio sería el peor resultado posible de una función que
-      // existe para protegerla de un gasto.
+      // Nadie contestó: se corta, pero lo grabado se transcribe igual.
       void this.finishRecording();
     }, CLIP_GRACE_MS);
   }
@@ -542,77 +530,27 @@ export class DictationController {
  * Recibe las dos acciones como parámetros para poder testearla sin levantar el
  * controlador, que necesita Tauri, el micrófono y la base.
  */
-export async function guardarYPegar(
-  guardar: () => Promise<boolean>,
-  pegar: () => Promise<void>,
+export async function saveAndPaste(
+  save: () => Promise<boolean>,
+  paste: () => Promise<void>,
 ): Promise<void> {
-  const guardado = await guardar().catch((error: unknown) => {
+  const saved = await save().catch((error: unknown) => {
     console.error("[dictarg] no se pudo guardar en el historial:", error);
     return false;
   });
 
   try {
-    await pegar();
+    await paste();
   } catch (error) {
     // Los comandos de Rust rechazan con el mensaje ya escrito para el usuario.
     const message = error instanceof Error ? error.message : String(error);
     throw new DictationError(
       message,
-      guardado
+      saved
         ? "Quedó guardado en el Historial para copiarlo desde ahí."
         : "Tampoco se pudo guardar en el Historial.",
     );
   }
-}
-
-/**
- * Frases que Whisper devuelve cuando el audio no tiene voz.
- *
- * Son restos del material con el que se entrenó —subtítulos de video— y
- * aparecen siempre iguales. Solo se descartan si son **todo** lo que devolvió:
- * dentro de un dictado real, esas mismas palabras se respetan.
- */
-export const HALLUCINATIONS = [
-  "subtitulos realizados por la comunidad de amara.org",
-  "subtitulos por la comunidad de amara.org",
-  "mas videos en",
-  "suscribete al canal",
-  "gracias por ver el video",
-  "gracias por ver este video",
-  "thanks for watching",
-  "thank you for watching",
-  "subscribe to my channel",
-  "amara.org",
-];
-
-/**
- * Normaliza para comparar contra `HALLUCINATIONS`: sin mayúsculas, sin tildes, sin
- * signos y sin el punto final.
- *
- * Se exportó para poder testearla. Tenía dos regex a las que les faltaba una barra
- * invertida —`/s+/` por `/\s+/` y `/.$/` por `/\.$/`— y entre las dos anulaban el
- * filtro entero: la primera comía todas las eses y la segunda el último carácter de
- * cualquier texto. Ninguna de las diez frases podía coincidir nunca.
- *
- * El reemplazo único `[^a-z0-9.]+ → " "` arregla además algo que el orden viejo
- * rompía por su cuenta: los saltos de línea se borraban en vez de convertirse en
- * espacio, y pegaban dos palabras: "gracias" y "por" separadas por un salto
- * quedaban como "graciaspor".
- */
-export function flattenForComparison(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9.]+/g, " ")
-    .trim()
-    .replace(/\.$/, "");
-}
-
-function isHallucination(text: string): boolean {
-  const flat = flattenForComparison(text);
-
-  return HALLUCINATIONS.some((phrase) => flat === phrase || flat.startsWith(phrase));
 }
 
 function preview(text: string): string {

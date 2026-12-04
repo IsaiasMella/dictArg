@@ -23,9 +23,7 @@ pub const GROQ_ACCOUNT: &str = "groq-api-key";
 ///
 /// Es un enum y no un `&str` suelto para que un typo del lado de TypeScript sea un
 /// error de deserialización acá y no una credencial guardada en una cuenta del
-/// llavero que después nadie lee. Que es, exactamente, lo que pasaba: la interfaz
-/// escribía siempre en la cuenta de Groq porque el nombre estaba clavado en el
-/// código, y la de Deepgram —la única indispensable— no la escribía nadie.
+/// llavero que después nadie lee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {

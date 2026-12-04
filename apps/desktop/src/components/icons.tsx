@@ -22,7 +22,11 @@ function Icon({ children, size = 17 }: { children: React.ReactNode; size?: numbe
 
 export const HomeIcon = () => (
   <Icon>
-    <path d="M3.5 8.2L10 3l6.5 5.2V16a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V8.2z" {...stroke} />
+    <path
+      d="M3 9.2c0-.8.4-1.5 1-2l4.5-3.7a2.4 2.4 0 0 1 3 0L16 7.2c.6.5 1 1.2 1 2v5.3a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 14.5V9.2z"
+      {...stroke}
+    />
+    <path d="M7.5 17v-3a2.5 2.5 0 0 1 5 0v3" {...stroke} />
   </Icon>
 );
 
@@ -35,8 +39,8 @@ export const HistoryIcon = () => (
 
 export const BookIcon = () => (
   <Icon>
-    <path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H16v14H5.5A1.5 1.5 0 0 1 4 15.5v-11z" {...stroke} />
-    <path d="M7 7h5M7 10h6" {...stroke} />
+    <rect x="3.5" y="2.8" width="13" height="14.4" rx="2.6" {...stroke} />
+    <path d="M3.5 13.2h13M7 6.4h6M7 9.3h3.5" {...stroke} />
   </Icon>
 );
 
@@ -51,7 +55,7 @@ export const GearIcon = () => (
   <Icon>
     <circle cx="10" cy="10" r="2.6" {...stroke} />
     <path
-      d="M10 2.6v2M10 15.4v2M17.4 10h-2M4.6 10h-2M15.2 4.8l-1.4 1.4M6.2 13.8l-1.4 1.4M15.2 15.2l-1.4-1.4M6.2 6.2L4.8 4.8"
+      d="M8.1 3.4Q8.5 2 10 2Q11.5 2 11.9 3.4Q12.2 4.7 13.4 4Q14.5 3.3 15.6 4.4Q16.7 5.5 16 6.6Q15.3 7.8 16.6 8.1Q18 8.5 18 10Q18 11.5 16.6 11.9Q15.3 12.2 16 13.4Q16.7 14.5 15.6 15.6Q14.5 16.7 13.4 16Q12.2 15.3 11.9 16.6Q11.5 18 10 18Q8.5 18 8.1 16.6Q7.8 15.3 6.6 16Q5.5 16.7 4.4 15.6Q3.3 14.5 4 13.4Q4.7 12.2 3.4 11.9Q2 11.5 2 10Q2 8.5 3.4 8.1Q4.7 7.8 4 6.6Q3.3 5.5 4.4 4.4Q5.5 3.3 6.6 4Q7.8 4.7 8.1 3.4z"
       {...stroke}
     />
   </Icon>
@@ -129,4 +133,11 @@ export const CheckIcon = () => (
   <Icon size={15}>
     <path d="M4.5 10.4l3.4 3.3 7.6-7.4" {...stroke} />
   </Icon>
+);
+
+/** El logo: una onda de sonido. El ícono de la app sale de `src-tauri/icons/icon.svg`. */
+export const LogoMark = () => (
+  <svg className="brand__mark" viewBox="-260 -220 520 440" aria-hidden="true">
+    <path d="M-231-32v64M-143-113v226M-54.5-44v88M44.5-190v380M143.5-96.5v193M231.5-32v64" />
+  </svg>
 );

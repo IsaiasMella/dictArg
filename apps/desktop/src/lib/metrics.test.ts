@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { UsageRow } from "./db";
-import { TYPING_WPM, computeMetrics } from "./metrics";
+import { TYPING_WPM, computeMetrics, series } from "./metrics";
 
 /**
  * Las fechas se construyen en hora **local**, no en UTC.
@@ -11,32 +11,32 @@ import { TYPING_WPM, computeMetrics } from "./metrics";
  * falla según la zona horaria de la máquina que lo corre. Ésa es exactamente la clase
  * de error que estos tests existen para atajar.
  */
-function fila(
-  fecha: Date,
+function row(
+  date: Date,
   { seconds = 60, words = 100, model = "nova-3" }: Partial<Omit<UsageRow, "createdAt">> = {},
 ): UsageRow {
-  return { createdAt: fecha.toISOString(), seconds, words, model };
+  return { createdAt: date.toISOString(), seconds, words, model };
 }
 
 /** Un día a las 10 de la mañana, hora local. */
-function dia(año: number, mes: number, día: number, hora = 10): Date {
-  return new Date(año, mes - 1, día, hora, 0, 0, 0);
+function day(year: number, month: number, dayOfMonth: number, hour = 10): Date {
+  return new Date(year, month - 1, dayOfMonth, hour, 0, 0, 0);
 }
 
-const HOY = dia(2026, 9, 6, 15);
+const TODAY = day(2026, 9, 6, 15);
 
 describe("computeMetrics", () => {
   it("devuelve null sin dictados", () => {
-    expect(computeMetrics([], HOY)).toBeNull();
+    expect(computeMetrics([], TODAY)).toBeNull();
   });
 
   it("suma los totales", () => {
     const m = computeMetrics(
       [
-        fila(dia(2026, 9, 6), { seconds: 30, words: 50 }),
-        fila(dia(2026, 9, 6), { seconds: 90, words: 150 }),
+        row(day(2026, 9, 6), { seconds: 30, words: 50 }),
+        row(day(2026, 9, 6), { seconds: 90, words: 150 }),
       ],
-      HOY,
+      TODAY,
     );
 
     expect(m?.total.dictations).toBe(2);
@@ -47,12 +47,12 @@ describe("computeMetrics", () => {
   it("separa hoy, la semana y el mes por día de calendario", () => {
     const m = computeMetrics(
       [
-        fila(dia(2026, 9, 6)), // hoy
-        fila(dia(2026, 9, 2)), // esta semana
-        fila(dia(2026, 8, 20)), // este mes (30 días)
-        fila(dia(2026, 6, 1)), // más viejo
+        row(day(2026, 9, 6)), // hoy
+        row(day(2026, 9, 2)), // esta semana
+        row(day(2026, 8, 20)), // este mes (30 días)
+        row(day(2026, 6, 1)), // más viejo
       ],
-      HOY,
+      TODAY,
     );
 
     expect(m?.today.dictations).toBe(1);
@@ -64,15 +64,15 @@ describe("computeMetrics", () => {
   it("cuenta la semana por días del almanaque, no por 168 horas", () => {
     // Un dictado de hace 5 días a las 23:00 entra, aunque el reloj diga otra cosa:
     // la semana se cuenta por días, que es lo que la persona quiere decir.
-    const m = computeMetrics([fila(dia(2026, 9, 1, 23))], HOY);
+    const m = computeMetrics([row(day(2026, 9, 1, 23))], TODAY);
     expect(m?.week.dictations).toBe(1);
   });
 
   describe("racha", () => {
     it("cuenta los días seguidos hasta hoy", () => {
       const m = computeMetrics(
-        [fila(dia(2026, 9, 4)), fila(dia(2026, 9, 5)), fila(dia(2026, 9, 6))],
-        HOY,
+        [row(day(2026, 9, 4)), row(day(2026, 9, 5)), row(day(2026, 9, 6))],
+        TODAY,
       );
       expect(m?.streak).toBe(3);
     });
@@ -80,27 +80,27 @@ describe("computeMetrics", () => {
     it("sigue viva si hoy todavía no dictaste", () => {
       // Cortarla a la medianoche sería castigar por no haber empezado el día
       // dictando. Se cuenta desde ayer.
-      const m = computeMetrics([fila(dia(2026, 9, 4)), fila(dia(2026, 9, 5))], HOY);
+      const m = computeMetrics([row(day(2026, 9, 4)), row(day(2026, 9, 5))], TODAY);
       expect(m?.streak).toBe(2);
     });
 
     it("se corta con un día salteado", () => {
       const m = computeMetrics(
-        [fila(dia(2026, 9, 1)), fila(dia(2026, 9, 2)), fila(dia(2026, 9, 6))],
-        HOY,
+        [row(day(2026, 9, 1)), row(day(2026, 9, 2)), row(day(2026, 9, 6))],
+        TODAY,
       );
       expect(m?.streak).toBe(1);
     });
 
     it("es cero si el último dictado es de anteayer o antes", () => {
-      const m = computeMetrics([fila(dia(2026, 9, 3))], HOY);
+      const m = computeMetrics([row(day(2026, 9, 3))], TODAY);
       expect(m?.streak).toBe(0);
     });
 
     it("varios dictados en el mismo día cuentan como un día", () => {
       const m = computeMetrics(
-        [fila(dia(2026, 9, 6, 9)), fila(dia(2026, 9, 6, 18)), fila(dia(2026, 9, 5))],
-        HOY,
+        [row(day(2026, 9, 6, 9)), row(day(2026, 9, 6, 18)), row(day(2026, 9, 5))],
+        TODAY,
       );
       expect(m?.streak).toBe(2);
       expect(m?.activeDays).toBe(2);
@@ -111,11 +111,11 @@ describe("computeMetrics", () => {
       // semana sin trabajar hunde el número a la mitad y deja de decir nada.
       const m = computeMetrics(
         [
-          fila(dia(2026, 9, 1), { seconds: 120 }),
-          fila(dia(2026, 9, 1), { seconds: 60 }),
-          fila(dia(2026, 9, 6), { seconds: 60 }),
+          row(day(2026, 9, 1), { seconds: 120 }),
+          row(day(2026, 9, 1), { seconds: 60 }),
+          row(day(2026, 9, 6), { seconds: 60 }),
         ],
-        HOY,
+        TODAY,
       );
 
       // 240 segundos en dos días con uso, aunque hayan pasado seis.
@@ -126,25 +126,25 @@ describe("computeMetrics", () => {
   });
 
   it("cuenta los días desde el primero incluyendo hoy", () => {
-    const m = computeMetrics([fila(dia(2026, 9, 4)), fila(dia(2026, 9, 6))], HOY);
+    const m = computeMetrics([row(day(2026, 9, 4)), row(day(2026, 9, 6))], TODAY);
     expect(m?.daysSinceFirst).toBe(3);
   });
 
   it("un solo dictado hoy da un día, no cero", () => {
-    const m = computeMetrics([fila(dia(2026, 9, 6))], HOY);
+    const m = computeMetrics([row(day(2026, 9, 6))], TODAY);
     expect(m?.daysSinceFirst).toBe(1);
   });
 
   it("encuentra el día con más dictados", () => {
     const m = computeMetrics(
       [
-        fila(dia(2026, 9, 4)),
-        fila(dia(2026, 9, 5)),
-        fila(dia(2026, 9, 5)),
-        fila(dia(2026, 9, 5)),
-        fila(dia(2026, 9, 6)),
+        row(day(2026, 9, 4)),
+        row(day(2026, 9, 5)),
+        row(day(2026, 9, 5)),
+        row(day(2026, 9, 5)),
+        row(day(2026, 9, 6)),
       ],
-      HOY,
+      TODAY,
     );
     expect(m?.bestDay.dictations).toBe(3);
   });
@@ -153,11 +153,11 @@ describe("computeMetrics", () => {
     it("con una cantidad impar toma el del medio", () => {
       const m = computeMetrics(
         [
-          fila(dia(2026, 9, 6), { seconds: 10 }),
-          fila(dia(2026, 9, 6), { seconds: 100 }),
-          fila(dia(2026, 9, 6), { seconds: 40 }),
+          row(day(2026, 9, 6), { seconds: 10 }),
+          row(day(2026, 9, 6), { seconds: 100 }),
+          row(day(2026, 9, 6), { seconds: 40 }),
         ],
-        HOY,
+        TODAY,
       );
       expect(m?.medianSeconds).toBe(40);
     });
@@ -165,22 +165,22 @@ describe("computeMetrics", () => {
     it("con una cantidad par promedia los dos del medio", () => {
       const m = computeMetrics(
         [
-          fila(dia(2026, 9, 6), { seconds: 10 }),
-          fila(dia(2026, 9, 6), { seconds: 20 }),
-          fila(dia(2026, 9, 6), { seconds: 40 }),
-          fila(dia(2026, 9, 6), { seconds: 100 }),
+          row(day(2026, 9, 6), { seconds: 10 }),
+          row(day(2026, 9, 6), { seconds: 20 }),
+          row(day(2026, 9, 6), { seconds: 40 }),
+          row(day(2026, 9, 6), { seconds: 100 }),
         ],
-        HOY,
+        TODAY,
       );
       expect(m?.medianSeconds).toBe(30);
     });
 
     it("no depende del orden en que vengan las filas", () => {
-      const segundos = [90, 5, 45, 200, 12];
-      const filas = segundos.map((s) => fila(dia(2026, 9, 6), { seconds: s }));
-      const alReves = [...filas].reverse();
-      expect(computeMetrics(filas, HOY)?.medianSeconds).toBe(
-        computeMetrics(alReves, HOY)?.medianSeconds,
+      const seconds = [90, 5, 45, 200, 12];
+      const rows = seconds.map((s) => row(day(2026, 9, 6), { seconds: s }));
+      const reversed = [...rows].reverse();
+      expect(computeMetrics(rows, TODAY)?.medianSeconds).toBe(
+        computeMetrics(reversed, TODAY)?.medianSeconds,
       );
     });
   });
@@ -188,13 +188,13 @@ describe("computeMetrics", () => {
   it("clasifica las duraciones en los cuatro tramos, con los bordes donde dice", () => {
     const m = computeMetrics(
       [
-        fila(dia(2026, 9, 6), { seconds: 9 }), // menos de 10
-        fila(dia(2026, 9, 6), { seconds: 10 }), // 10 a 30
-        fila(dia(2026, 9, 6), { seconds: 29 }), // 10 a 30
-        fila(dia(2026, 9, 6), { seconds: 30 }), // 30 a 60
-        fila(dia(2026, 9, 6), { seconds: 60 }), // más de 1 min
+        row(day(2026, 9, 6), { seconds: 9 }), // menos de 10
+        row(day(2026, 9, 6), { seconds: 10 }), // 10 a 30
+        row(day(2026, 9, 6), { seconds: 29 }), // 10 a 30
+        row(day(2026, 9, 6), { seconds: 30 }), // 30 a 60
+        row(day(2026, 9, 6), { seconds: 60 }), // más de 1 min
       ],
-      HOY,
+      TODAY,
     );
 
     expect(m?.durations.map((d) => d.value)).toEqual([1, 2, 1, 1]);
@@ -202,13 +202,13 @@ describe("computeMetrics", () => {
 
   it("pone el lunes primero en los días de la semana", () => {
     // 2026-09-07 es lunes.
-    const m = computeMetrics([fila(dia(2026, 9, 7))], dia(2026, 9, 7, 15));
+    const m = computeMetrics([row(day(2026, 9, 7))], day(2026, 9, 7, 15));
     expect(m?.weekdays[0]).toEqual({ label: "Lun", value: 1 });
     expect(m?.weekdays[6].label).toBe("Dom");
   });
 
   it("agrupa por hora local del dictado", () => {
-    const m = computeMetrics([fila(dia(2026, 9, 6, 14))], HOY);
+    const m = computeMetrics([row(day(2026, 9, 6, 14))], TODAY);
     expect(m?.hours[14].value).toBe(1);
     expect(m?.hours[13].value).toBe(0);
   });
@@ -216,10 +216,10 @@ describe("computeMetrics", () => {
   it("agrupa por modelo y ordena por segundos", () => {
     const m = computeMetrics(
       [
-        fila(dia(2026, 9, 6), { seconds: 10, model: "whisper-large-v3" }),
-        fila(dia(2026, 9, 6), { seconds: 100, model: "nova-3" }),
+        row(day(2026, 9, 6), { seconds: 10, model: "whisper-large-v3" }),
+        row(day(2026, 9, 6), { seconds: 100, model: "nova-3" }),
       ],
-      HOY,
+      TODAY,
     );
 
     expect(m?.models[0].model).toBe("nova-3");
@@ -227,7 +227,7 @@ describe("computeMetrics", () => {
   });
 
   it("nombra los modelos vacíos en vez de mostrar una fila en blanco", () => {
-    const m = computeMetrics([fila(dia(2026, 9, 6), { model: "" })], HOY);
+    const m = computeMetrics([row(day(2026, 9, 6), { model: "" })], TODAY);
     expect(m?.models[0].model).toBe("(sin registrar)");
   });
 
@@ -235,31 +235,31 @@ describe("computeMetrics", () => {
     it("recién instalada divide por los días de uso, no por 30", () => {
       // Con tres días de uso, dividir por 30 daría una proyección diez veces más
       // chica que la realidad y no serviría para decidir nada.
-      const m = computeMetrics([fila(dia(2026, 9, 4)), fila(dia(2026, 9, 6))], HOY);
+      const m = computeMetrics([row(day(2026, 9, 4)), row(day(2026, 9, 6))], TODAY);
       expect(m?.projectionDays).toBe(3);
     });
 
     it("con más de un mes encima se estabiliza en 30", () => {
-      const m = computeMetrics([fila(dia(2026, 5, 1)), fila(dia(2026, 9, 6))], HOY);
+      const m = computeMetrics([row(day(2026, 5, 1)), row(day(2026, 9, 6))], TODAY);
       expect(m?.projectionDays).toBe(30);
     });
   });
 
   it("calcula el ahorro contra tipear, y nunca lo deja negativo", () => {
     // 400 palabras a 40 ppm son 10 minutos de tipeo contra 1 minuto de dictado.
-    const m = computeMetrics([fila(dia(2026, 9, 6), { seconds: 60, words: 400 })], HOY);
+    const m = computeMetrics([row(day(2026, 9, 6), { seconds: 60, words: 400 })], TODAY);
 
     expect(m?.typingHours).toBeCloseTo(400 / TYPING_WPM / 60, 10);
     expect(m?.savedHours).toBeGreaterThan(0);
 
     // Un dictado larguísimo con dos palabras: tipearlo hubiera sido más rápido.
     // El cartel dice "ahorraste", así que el piso es cero, no un número negativo.
-    const lento = computeMetrics([fila(dia(2026, 9, 6), { seconds: 3600, words: 2 })], HOY);
-    expect(lento?.savedHours).toBe(0);
+    const slow = computeMetrics([row(day(2026, 9, 6), { seconds: 3600, words: 2 })], TODAY);
+    expect(slow?.savedHours).toBe(0);
   });
 
   it("no divide por cero cuando no hay palabras ni segundos", () => {
-    const m = computeMetrics([fila(dia(2026, 9, 6), { seconds: 0, words: 0 })], HOY);
+    const m = computeMetrics([row(day(2026, 9, 6), { seconds: 0, words: 0 })], TODAY);
 
     expect(m?.wordsPerMinute).toBe(0);
     expect(m?.costPerThousandWords).toBe(0);
@@ -267,21 +267,15 @@ describe("computeMetrics", () => {
     expect(Number.isFinite(m?.projectedMonthlyCost ?? Number.NaN)).toBe(true);
   });
 
-  /**
-   * `firstAt` arrancaba con `new Date(rows[0].createdAt)` sin validar: un
-   * `created_at` corrupto en la primera fila lo dejaba en `Invalid Date`, y desde ahí
-   * todas las comparaciones daban falso en silencio. `daysSinceFirst` quedaba `NaN` y
-   * se propagaba a la proyección de costo y a la adherencia del informe.
-   */
   describe("filas con la fecha rota", () => {
     it("ignora una fila corrupta y calcula con el resto", () => {
       const m = computeMetrics(
         [
           { createdAt: "no soy una fecha", seconds: 60, words: 100, model: "nova-3" },
-          fila(dia(2026, 9, 4)),
-          fila(dia(2026, 9, 6)),
+          row(day(2026, 9, 4)),
+          row(day(2026, 9, 6)),
         ],
-        HOY,
+        TODAY,
       );
 
       expect(m?.total.dictations).toBe(2);
@@ -293,9 +287,9 @@ describe("computeMetrics", () => {
       const m = computeMetrics(
         [
           { createdAt: "", seconds: 30, words: 10, model: "nova-3" },
-          fila(dia(2026, 9, 6)),
+          row(day(2026, 9, 6)),
         ],
-        HOY,
+        TODAY,
       );
 
       expect(m?.firstAt.getTime()).not.toBeNaN();
@@ -308,9 +302,32 @@ describe("computeMetrics", () => {
       // no mostrar nada.
       const m = computeMetrics(
         [{ createdAt: "basura", seconds: 60, words: 100, model: "nova-3" }],
-        HOY,
+        TODAY,
       );
       expect(m).toBeNull();
     });
+  });
+});
+
+describe("series", () => {
+  const m = computeMetrics(
+    [row(day(2026, 9, 6)), row(day(2026, 9, 6)), row(day(2026, 9, 4)), row(day(2026, 8, 30))],
+    TODAY,
+  )!;
+
+  it("incluye los días sin dictados y termina en el día pedido", () => {
+    const points = series(m.days, 3, 1, TODAY);
+    expect(points.map((p) => [p.from, p.dictations])).toEqual([
+      ["2026-09-04", 1],
+      ["2026-09-05", 0],
+      ["2026-09-06", 2],
+    ]);
+  });
+
+  it("junta varios días en un tramo", () => {
+    const [previous, latest] = series(m.days, 2, 7, TODAY);
+    expect([previous.from, previous.to, previous.dictations]).toEqual(["2026-08-24", "2026-08-30", 1]);
+    expect([latest.from, latest.to, latest.dictations]).toEqual(["2026-08-31", "2026-09-06", 3]);
+    expect(latest.cost).toBeCloseTo(m.total.cost * 0.75);
   });
 });

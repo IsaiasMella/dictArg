@@ -35,26 +35,26 @@ describe("escapeLikePattern", () => {
  * una fecha en vez de `null`, el `DELETE` se ejecutaría con un corte inventado.
  */
 describe("pruneCutoff", () => {
-  const ahora = new Date("2026-09-06T12:00:00.000Z");
+  const now = new Date("2026-09-06T12:00:00.000Z");
 
   it("corta exactamente `days` días atrás", () => {
-    expect(pruneCutoff(90, ahora)).toBe("2026-06-08T12:00:00.000Z");
-    expect(pruneCutoff(1, ahora)).toBe("2026-09-05T12:00:00.000Z");
+    expect(pruneCutoff(90, now)).toBe("2026-06-08T12:00:00.000Z");
+    expect(pruneCutoff(1, now)).toBe("2026-09-05T12:00:00.000Z");
   });
 
   it("devuelve null cuando no hay que podar nada", () => {
-    expect(pruneCutoff(0, ahora)).toBeNull();
-    expect(pruneCutoff(-30, ahora)).toBeNull();
+    expect(pruneCutoff(0, now)).toBeNull();
+    expect(pruneCutoff(-30, now)).toBeNull();
   });
 
   it("devuelve null ante un número roto, en vez de una fecha cualquiera", () => {
-    expect(pruneCutoff(Number.NaN, ahora)).toBeNull();
-    expect(pruneCutoff(Number.POSITIVE_INFINITY, ahora)).toBeNull();
-    expect(pruneCutoff(Number.NEGATIVE_INFINITY, ahora)).toBeNull();
+    expect(pruneCutoff(Number.NaN, now)).toBeNull();
+    expect(pruneCutoff(Number.POSITIVE_INFINITY, now)).toBeNull();
+    expect(pruneCutoff(Number.NEGATIVE_INFINITY, now)).toBeNull();
   });
 
   it("cubre el máximo de retención de un año sin desbordar", () => {
     // 365 es el tope duro de `MAX_RETENTION_DAYS` en settings.rs.
-    expect(pruneCutoff(365, ahora)).toBe("2025-09-06T12:00:00.000Z");
+    expect(pruneCutoff(365, now)).toBe("2025-09-06T12:00:00.000Z");
   });
 });

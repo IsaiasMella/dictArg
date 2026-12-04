@@ -6,8 +6,6 @@ import { EVENTS } from "../lib/events";
 const BAR_COUNT = 14;
 const BAR_WIDTH = 3;
 const BAR_GAP = 2;
-// 14 barras de 3px con 2px de separación = 68px, contra los 128px de antes.
-// La onda comunica «te estoy escuchando»; para eso no hace falta que sea ancha.
 const MIN_BAR = 3;
 
 /**
@@ -58,8 +56,7 @@ export default function Waveform({ active }: { active: boolean }) {
 
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
-      // Blanco, como el resto de la pastilla: la paleta es monocromática y el rojo
-      // hacía que grabar se leyera como una alarma.
+      // Blanco y no rojo: grabar no tiene que leerse como una alarma.
       context.fillStyle = "#fefefe";
 
       levels.current.forEach((level, index) => {

@@ -1,10 +1,8 @@
 //! Cifrado del archivo de credenciales en Windows, con DPAPI.
 //!
 //! Este archivo sólo existe para el caso en que **no hay llavero disponible**
-//! (`secret.rs` cae a `credentials.json`). En Windows ese caso es raro, pero cuando
-//! ocurría la credencial quedaba en texto plano: los permisos `0600` de `secret.rs`
-//! están bajo `#[cfg(unix)]`, así que en la plataforma principal del producto no se
-//! aplicaba ninguno y el archivo heredaba los del directorio.
+//! (`secret.rs` cae a `credentials.json`). Los permisos `0600` que se usan en Unix no
+//! existen en Windows.
 //!
 //! `CryptProtectData` ata el cifrado a la cuenta de usuario de Windows: otro usuario
 //! de la misma máquina no puede descifrarlo, y una copia del archivo llevada a otra
@@ -47,47 +45,47 @@ mod imp {
         }
     }
 
-    fn entrada(datos: &[u8]) -> CRYPT_INTEGER_BLOB {
+    fn blob_of(data: &[u8]) -> CRYPT_INTEGER_BLOB {
         CRYPT_INTEGER_BLOB {
-            cbData: datos.len() as u32,
-            pbData: datos.as_ptr() as *mut u8,
+            cbData: data.len() as u32,
+            pbData: data.as_ptr() as *mut u8,
         }
     }
 
-    pub fn proteger(claro: &[u8]) -> Result<Vec<u8>, String> {
-        let mut salida = Blob(CRYPT_INTEGER_BLOB::default());
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+        let mut output = Blob(CRYPT_INTEGER_BLOB::default());
         unsafe {
             CryptProtectData(
-                &entrada(claro),
+                &blob_of(plain),
                 None,
                 None,
                 None,
                 None,
                 0,
-                &mut salida.0,
+                &mut output.0,
             )
         }
         .map_err(|e| format!("CryptProtectData falló: {e}"))?;
 
-        Ok(salida.bytes())
+        Ok(output.bytes())
     }
 
-    pub fn desproteger(cifrado: &[u8]) -> Result<Vec<u8>, String> {
-        let mut salida = Blob(CRYPT_INTEGER_BLOB::default());
+    pub fn unprotect(encrypted: &[u8]) -> Result<Vec<u8>, String> {
+        let mut output = Blob(CRYPT_INTEGER_BLOB::default());
         unsafe {
             CryptUnprotectData(
-                &entrada(cifrado),
+                &blob_of(encrypted),
                 None,
                 None,
                 None,
                 None,
                 0,
-                &mut salida.0,
+                &mut output.0,
             )
         }
         .map_err(|e| format!("CryptUnprotectData falló: {e}"))?;
 
-        Ok(salida.bytes())
+        Ok(output.bytes())
     }
 }
 
@@ -95,11 +93,11 @@ mod imp {
 /// que `secret.rs` ya aplica.
 #[cfg(not(windows))]
 mod imp {
-    pub fn proteger(_claro: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn protect(_claro: &[u8]) -> Result<Vec<u8>, String> {
         Err("DPAPI sólo existe en Windows".to_string())
     }
 
-    pub fn desproteger(_cifrado: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn unprotect(_cifrado: &[u8]) -> Result<Vec<u8>, String> {
         Err("DPAPI sólo existe en Windows".to_string())
     }
 }
@@ -108,19 +106,19 @@ mod imp {
 ///
 /// Devuelve `None` cuando no hay DPAPI —cualquier sistema que no sea Windows— para
 /// que el llamador escriba en claro y confíe en los permisos del archivo.
-pub fn cifrar(claro: &str) -> Option<Vec<u8>> {
+pub fn encrypt(plain: &str) -> Option<Vec<u8>> {
     if !cfg!(windows) {
         return None;
     }
 
-    match imp::proteger(claro.as_bytes()) {
-        Ok(cifrado) => {
-            let mut salida = MAGIC.to_vec();
-            salida.extend_from_slice(&cifrado);
-            Some(salida)
+    match imp::protect(plain.as_bytes()) {
+        Ok(encrypted) => {
+            let mut output = MAGIC.to_vec();
+            output.extend_from_slice(&encrypted);
+            Some(output)
         }
         Err(e) => {
-            // No es fatal: se cae a texto plano, que es como estaba antes. Peor sería
+            // No es fatal: se cae a texto plano. Peor sería
             // no poder guardar la credencial.
             eprintln!("[dictarg] no se pudo cifrar credentials.json, queda en claro: {e}");
             None
@@ -132,13 +130,13 @@ pub fn cifrar(claro: &str) -> Option<Vec<u8>> {
 ///
 /// Un archivo sin la marca es uno viejo, en texto plano: se devuelve tal cual, así
 /// una instalación que ya venía funcionando no pierde su credencial al actualizar.
-pub fn descifrar(bruto: &[u8]) -> Option<String> {
-    let Some(cifrado) = bruto.strip_prefix(MAGIC) else {
-        return String::from_utf8(bruto.to_vec()).ok();
+pub fn decrypt(raw: &[u8]) -> Option<String> {
+    let Some(encrypted) = raw.strip_prefix(MAGIC) else {
+        return String::from_utf8(raw.to_vec()).ok();
     };
 
-    match imp::desproteger(cifrado) {
-        Ok(claro) => String::from_utf8(claro).ok(),
+    match imp::unprotect(encrypted) {
+        Ok(plain) => String::from_utf8(plain).ok(),
         Err(e) => {
             eprintln!("[dictarg] no se pudo descifrar credentials.json: {e}");
             None
@@ -151,35 +149,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn un_archivo_viejo_en_texto_plano_se_sigue_leyendo() {
+    fn reads_a_legacy_plain_text_file() {
         // Una instalación con el archivo viejo lo migra sin perder la credencial.
-        let viejo = br#"{"groq-api-key":"secreto"}"#;
-        assert_eq!(descifrar(viejo).as_deref(), Some(r#"{"groq-api-key":"secreto"}"#));
+        let legacy = br#"{"groq-api-key":"secreto"}"#;
+        assert_eq!(decrypt(legacy).as_deref(), Some(r#"{"groq-api-key":"secreto"}"#));
     }
 
     #[test]
-    fn lo_cifrado_no_contiene_el_texto_en_claro() {
-        let Some(cifrado) = cifrar(r#"{"deepgram-api-key":"abc123"}"#) else {
+    fn encrypted_output_hides_the_plain_text() {
+        let Some(encrypted) = encrypt(r#"{"deepgram-api-key":"abc123"}"#) else {
             // Sin DPAPI no hay nada que verificar acá.
             return;
         };
 
-        assert!(cifrado.starts_with(MAGIC));
-        let como_texto = String::from_utf8_lossy(&cifrado);
-        assert!(!como_texto.contains("abc123"), "la credencial quedó legible");
+        assert!(encrypted.starts_with(MAGIC));
+        let as_text = String::from_utf8_lossy(&encrypted);
+        assert!(!as_text.contains("abc123"), "la credencial quedó legible");
     }
 
     #[test]
-    fn ida_y_vuelta() {
+    fn round_trip() {
         let original = r#"{"deepgram-api-key":"abc123","groq-api-key":"def456"}"#;
-        let Some(cifrado) = cifrar(original) else { return };
-        assert_eq!(descifrar(&cifrado).as_deref(), Some(original));
+        let Some(encrypted) = encrypt(original) else { return };
+        assert_eq!(decrypt(&encrypted).as_deref(), Some(original));
     }
 
     #[test]
-    fn un_cifrado_corrupto_no_hace_pánico() {
-        let mut roto = MAGIC.to_vec();
-        roto.extend_from_slice(b"esto no es un blob de DPAPI");
-        assert_eq!(descifrar(&roto), None);
+    fn corrupt_data_does_not_panic() {
+        let mut corrupt = MAGIC.to_vec();
+        corrupt.extend_from_slice(b"esto no es un blob de DPAPI");
+        assert_eq!(decrypt(&corrupt), None);
     }
 }

@@ -13,6 +13,7 @@ mod secret;
 mod settings;
 mod shortcut;
 mod stt;
+mod topmost;
 mod tray;
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WindowEvent};
@@ -42,14 +43,15 @@ fn hide_settings_window(app: AppHandle) {
     }
 }
 
-/// Centra la pastilla abajo del monitor principal y la vuelve transparente al
-/// mouse: si capturara clics taparía la app sobre la que el usuario está
-/// dictando.
+/// Centra la pastilla abajo del monitor principal, la sube arriba de todo y la
+/// vuelve transparente al mouse: si capturara clics taparía la app sobre la que
+/// el usuario está dictando.
 pub(crate) fn place_pill(app: &AppHandle) {
     let Some(pill) = app.get_webview_window("pill") else {
         return;
     };
     let _ = pill.set_ignore_cursor_events(true);
+    topmost::raise_pill(app);
 
     let Ok(Some(monitor)) = pill.current_monitor() else {
         return;
@@ -84,8 +86,7 @@ fn place_pill_command(app: AppHandle) {
 /// `dotenvy::dotenv()` busca desde el directorio de trabajo hacia arriba, y eso
 /// alcanza en desarrollo —donde el proceso arranca dentro del proyecto— pero no
 /// en la aplicación instalada, que arranca desde cualquier lado y no encuentra
-/// nada. De ahí que hasta ahora anduviera con `tauri dev` y no después del
-/// build.
+/// nada.
 ///
 /// Ninguna carga pisa una variable que ya exista: gana la primera que la define.
 fn load_env(app: &AppHandle) {
@@ -168,11 +169,10 @@ pub fn run() {
 
             tray::create(&handle)?;
             place_pill(&handle);
+            topmost::install(handle.clone());
 
-            // Que Voice esté cuando se prende la máquina. Para un abogado o un
-            // psicólogo que arranca el día dictando, una app que hay que abrir a mano
-            // es una app que no está. Respeta el toggle de Ajustes.
-            autostart::asegurar(&handle);
+            // Que la app esté cuando se prende la máquina. Respeta el switch de Ajustes.
+            autostart::ensure_enabled(&handle);
 
             // El hook tiene que estar andando antes de pedirle una combinación.
             hotkey::install(handle.clone());
@@ -187,7 +187,7 @@ pub fn run() {
             // Primer arranque: sin la credencial con la que se transcribe no hay
             // nada que hacer, así que abrimos la configuración en vez de
             // esconderse en la bandeja.
-            if !dictation::puede_dictar(&handle) {
+            if !dictation::can_dictate(&handle) {
                 show_settings(&handle);
             }
 
@@ -204,11 +204,6 @@ pub fn run() {
 
             // Cambió la escala o el monitor: la pastilla tiene que volver a su lugar.
             //
-            // `place_pill` corría una sola vez, en el arranque. Después de conectar un
-            // monitor, cambiar la resolución, mover la barra de tareas o enchufar una
-            // pantalla con otro DPI, la pastilla se quedaba donde estaba —a veces
-            // fuera del área visible— hasta reiniciar la app.
-            //
             // Sólo `ScaleFactorChanged`. Escuchar también `Moved` sería un bucle:
             // `place_pill` llama a `set_position`, que emite `Moved`.
             if matches!(event, WindowEvent::ScaleFactorChanged { .. }) && window.label() == "pill" {
@@ -216,7 +211,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error al iniciar Dictarg")
+        .expect("error al iniciar dictArg")
         .run(|_app, event| {
             // Sin esto la app terminaría al esconder la última ventana visible.
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {

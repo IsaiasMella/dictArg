@@ -17,9 +17,8 @@ const BEFORE_PASTE: Duration = Duration::from_millis(120);
 ///
 /// Las apps basadas en Chromium —Electron y los navegadores— no leen el
 /// portapapeles en el momento de recibir el Ctrl+V: mandan el evento al proceso
-/// de render y lo resuelven después. Con un margen corto le devolvíamos el
-/// contenido viejo antes de que alcanzaran a leer el nuestro, y no se pegaba
-/// nada. Un segundo cubre a las lentas sin que se note.
+/// de render y lo resuelven después. Con un margen corto leerían el
+/// contenido viejo. Un segundo cubre a las lentas sin que se note.
 const AFTER_PASTE: Duration = Duration::from_millis(1000);
 
 /// Lo que había en el portapapeles antes de que lo usáramos para pegar.

@@ -1,7 +1,7 @@
 //! Los comandos que la interfaz llama para convertir un clip en texto pegable.
 //!
 //! La transcripción sale directo a Deepgram desde Rust (`stt.rs`) y el formateo
-//! a Groq (`polish.rs`). Las credenciales quedan en el llavero del sistema y
+//! a Groq (`polish/`). Las credenciales quedan en el llavero del sistema y
 //! nunca entran al webview.
 
 use base64::engine::general_purpose::STANDARD;
@@ -9,22 +9,22 @@ use base64::Engine;
 use tauri::AppHandle;
 
 /// Si se puede dictar: hace falta la credencial de Deepgram.
-pub fn puede_dictar(app: &AppHandle) -> bool {
+pub fn can_dictate(app: &AppHandle) -> bool {
     crate::keys::deepgram(app).is_some()
 }
 
 /// El resultado de un dictado, tal cual lo consume la interfaz.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Dictado {
-    pub texto: String,
+pub struct Dictation {
+    pub text: String,
     /// Con qué modelo se transcribió. **Lo informa quien transcribió**, no el cliente.
-    pub modelo: String,
+    pub model: String,
 }
 
 /// Audio a texto listo para pegar.
 ///
-/// Transcribe y formatea en un solo comando. Si el formateo falla, `polish.rs`
+/// Transcribe y formatea en un solo comando. Si el formateo falla, `polish/`
 /// devuelve el crudo, así que la interfaz no necesita un paso aparte para eso.
 ///
 /// El audio viaja en base64 y no como arreglo de bytes: un `Uint8Array` cruzando el
@@ -37,23 +37,23 @@ pub async fn transcribe_audio(
     mime: String,
     language: String,
     keywords: Vec<String>,
-) -> Result<Dictado, String> {
+) -> Result<Dictation, String> {
     let bytes = STANDARD
         .decode(audio.as_bytes())
         .map_err(|e| format!("el audio llegó mal codificado: {e}"))?;
 
-    if !puede_dictar(&app) {
+    if !can_dictate(&app) {
         return Err("Configurá tu API key de Deepgram en Ajustes para dictar.".to_string());
     }
-    let crudo = crate::stt::transcribe(&app, bytes, &mime, &language, &keywords).await?;
+    let raw = crate::stt::transcribe(&app, bytes, &mime, &language, &keywords).await?;
 
     // El formateo nunca puede hacer fracasar un dictado: ante cualquier problema
     // devuelve el crudo.
-    let texto = crate::polish::format(&app, &crudo).await;
+    let text = crate::polish::format(&app, &raw).await;
 
-    Ok(Dictado {
-        texto,
-        modelo: crate::stt::MODEL.to_string(),
+    Ok(Dictation {
+        text,
+        model: crate::stt::MODEL.to_string(),
     })
 }
 
@@ -124,7 +124,7 @@ pub async fn verify_groq_key(key: String) -> Result<(), String> {
 #[tauri::command]
 pub fn provider_keys(app: AppHandle) -> ProviderKeys {
     ProviderKeys {
-        transcription: puede_dictar(&app),
+        transcription: can_dictate(&app),
         formatting: crate::keys::groq(&app).is_some(),
     }
 }

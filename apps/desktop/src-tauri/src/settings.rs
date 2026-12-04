@@ -28,17 +28,7 @@ pub struct Settings {
     pub shortcut: String,
     pub language: String,
     /// Restaurar el contenido previo del portapapeles después de pegar.
-    ///
-    /// **Encendido por defecto.** Estuvo apagado mientras la restauración era a
-    /// ciegas: se devolvía el contenido viejo al segundo, compitiendo con las
-    /// aplicaciones que leen el portapapeles de forma diferida —todo lo basado
-    /// en Chromium—, y el dictado podía terminar no pegándose.
-    ///
-    /// Ahora la devolución sólo ocurre si el portapapeles todavía tiene el
-    /// dictado, así que no puede pisar nada que el usuario haya copiado
-    /// mientras tanto, y el margen de un segundo se respeta igual. Con eso, el
-    /// costo de tenerlo prendido desapareció y el beneficio es diario: se copia
-    /// un link, se dicta, y el link sigue estando.
+    /// Sólo se devuelve si el portapapeles todavía tiene el dictado.
     pub restore_clipboard: bool,
     /// Mostrar la pastilla también cuando no pasa nada.
     pub show_pill_when_idle: bool,
@@ -50,22 +40,21 @@ pub struct Settings {
     pub user_name: String,
     /// `true` = grabar mientras el atajo está apretado; `false` = alternar.
     pub push_to_talk: bool,
-    /// Un sonido corto al empezar y al terminar de grabar, para saber que Voice
+    /// Un sonido corto al empezar y al terminar de grabar, para saber que la app
     /// escuchó sin mirar la pantalla. Encendido por defecto; los sonidos viven en
-    /// `sonidos.ts`, acá sólo se guarda la decisión.
+    /// `sounds.ts`, acá sólo se guarda la decisión.
     pub play_sounds: bool,
     /// Pasar el texto por el modelo de formateo antes de pegarlo.
     ///
     /// **Prendido por defecto** (ver `polish::DEFAULT_ENABLED`) y se cambia con el
-    /// switch de Ajustes. Antes de tocar el formateo, leer `polish.rs`.
+    /// switch de Ajustes. Antes de tocar el formateo, leer `polish/`.
     pub formatting: bool,
     /// Que la persona apagó el arranque automático **a mano**.
     ///
     /// No es "está apagado": eso lo sabe el sistema operativo y lo contesta el plugin.
     /// Esto es la decisión, y existe para poder distinguirla de "todavía nadie lo
-    /// prendió". Voice se registra solo en el arranque —para quien empieza el día
-    /// dictando, una app que hay que abrir a mano es una app que no está cuando se la
-    /// necesita— y este campo es lo único que lo frena. Ver `autostart::asegurar`.
+    /// prendió". La app se registra sola en cada arranque, y este campo es lo único que lo
+    /// frena. Ver `autostart::ensure_enabled`.
     pub autostart_optout: bool,
 }
 
@@ -125,19 +114,12 @@ pub struct SettingsView {
     /// Atajo realmente registrado en el SO (puede diferir de `shortcut`).
     pub effective_shortcut: String,
     /// Qué credenciales hay, una por proveedor.
-    ///
-    /// Reemplaza al `has_api_key` viejo, que era un solo booleano e informaba la
-    /// presencia de la key de **Groq** — la del formateo, que es opcional. La
-    /// pantalla mostraba "configurada" mientras faltaba la única indispensable.
     pub keys: crate::dictation::ProviderKeys,
     /// Dónde quedó guardada cada una: "keyring" | "file" | "none".
     pub key_storage: KeyStorage,
     /// El modelo con el que realmente se transcribe.
     ///
-    /// Va en la vista y no en `Settings` porque no es una preferencia: no hay
-    /// interfaz para cambiarlo y nunca la hubo. Mientras vivió en `Settings` era un
-    /// valor guardado en disco que nadie actualizaba, y la tarjeta de costo cotizaba
-    /// contra él.
+    /// Va en la vista y no en `Settings` porque no es una preferencia que se pueda cambiar.
     pub model: &'static str,
 }
 
@@ -190,9 +172,9 @@ mod tests {
     /// Un `settings.json` de antes de los sonidos no trae el campo. Tiene que cargar
     /// igual —sin perder lo demás— y con los sonidos prendidos, que es el default.
     #[test]
-    fn un_settings_viejo_carga_con_los_sonidos_prendidos() {
-        let viejo = r#"{ "shortcut": "Ctrl+Shift+Space", "pushToTalk": true }"#;
-        let settings: Settings = serde_json::from_str(viejo).expect("tiene que cargar");
+    fn legacy_settings_load_with_sounds_on() {
+        let legacy = r#"{ "shortcut": "Ctrl+Shift+Space", "pushToTalk": true }"#;
+        let settings: Settings = serde_json::from_str(legacy).expect("tiene que cargar");
 
         assert!(settings.play_sounds);
         assert!(settings.push_to_talk);
@@ -200,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn apagarlos_se_respeta() {
+    fn turning_sounds_off_is_respected() {
         let settings: Settings =
             serde_json::from_str(r#"{ "playSounds": false }"#).expect("tiene que cargar");
 

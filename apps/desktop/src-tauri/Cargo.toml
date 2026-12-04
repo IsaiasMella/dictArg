@@ -1,6 +1,6 @@
 [package]
 name = "voice"
-version = "0.2.2"
+version = "0.2.7"
 description = "Dictado por voz: atajo global, transcripcion via Deepgram e inyeccion de texto"
 authors = ["Isaias"]
 license = "PolyForm-Noncommercial-1.0.0"
@@ -51,6 +51,8 @@ windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
+  # SetWinEventHook, para mantener la pastilla arriba. Ver src/topmost.rs.
+  "Win32_UI_Accessibility",
   "Win32_System_Threading",
   # DPAPI, para cifrar el archivo de credenciales cuando no hay llavero.
   "Win32_Security_Cryptography",

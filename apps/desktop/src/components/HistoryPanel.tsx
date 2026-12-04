@@ -12,7 +12,7 @@ import {
   type Transcription,
 } from "../lib/db";
 import { EVENTS } from "../lib/events";
-import { num, relativeDayLabel } from "../lib/format";
+import { dictations, relativeDayLabel } from "../lib/format";
 import ConfirmDialog from "./ConfirmDialog";
 import EntryRow from "./EntryRow";
 import { SearchIcon } from "./icons";
@@ -80,7 +80,7 @@ export default function HistoryPanel() {
     setLoadingMore(true);
     try {
       const page = await listTranscriptions(search, cursor);
-      setItems((previos) => [...previos, ...page.items]);
+      setItems((previous) => [...previous, ...page.items]);
       setCursor(page.next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -94,8 +94,6 @@ export default function HistoryPanel() {
     return () => window.clearTimeout(id);
   }, [search, refresh]);
 
-  // El subtítulo decía "se conservan los últimos 3 meses" con la retención
-  // configurable entre un mes y un año.
   useEffect(() => {
     void getSettings()
       .then((settings) => setRetentionDays(settings.historyRetentionDays))
@@ -153,6 +151,7 @@ export default function HistoryPanel() {
         <div className="field">
           <SearchIcon />
           <input
+            id="history-search"
             type="search"
             className="input"
             placeholder="Buscar en el historial"
@@ -173,7 +172,7 @@ export default function HistoryPanel() {
         title="Borrar todo el historial"
         body={
           <>
-            Se van a borrar <strong>{formatCount(pendingWipe ?? 0)}</strong>. No se puede
+            Se van a borrar <strong>{dictations(pendingWipe ?? 0)}</strong>. No se puede
             deshacer y no hay ninguna copia: el historial vive sólo en esta computadora.
           </>
         }
@@ -223,13 +222,12 @@ export default function HistoryPanel() {
         ))}
 
         {/* Cuántos hay en total y cuántos se están viendo. Sin esto, una lista que
-            se terminó no se distingue de una lista que se cortó — que es lo que
-            pasaba con el tope de 200 filas. */}
+            se terminó no se distingue de una que se cortó. */}
         {!loading && total !== null && total > 0 && (
           <p className="listfoot">
             {cursor
-              ? `${items.length} de ${formatCount(total)}${loadingMore ? " · cargando…" : ""}`
-              : `${formatCount(total)}${search ? " coinciden" : ""}`}
+              ? `${items.length} de ${dictations(total)}${loadingMore ? " · cargando…" : ""}`
+              : `${dictations(total)}${search ? " coinciden" : ""}`}
           </p>
         )}
       </div>
@@ -237,17 +235,13 @@ export default function HistoryPanel() {
   );
 }
 
-function formatCount(total: number): string {
-  return total === 1 ? "1 dictado" : `${num(total)} dictados`;
-}
-
 /** El subtítulo dice la retención que está puesta, no una fija. */
 function retentionSubtitle(days: number | null): string {
   if (days === null) return "Los dictados se guardan sólo en esta computadora.";
   if (days >= 365) return "Se conserva el último año.";
   if (days >= 30) {
-    const meses = Math.round(days / 30);
-    return meses === 1 ? "Se conserva el último mes." : `Se conservan los últimos ${meses} meses.`;
+    const months = Math.round(days / 30);
+    return months === 1 ? "Se conserva el último mes." : `Se conservan los últimos ${months} meses.`;
   }
   return `Se conservan los últimos ${days} días.`;
 }

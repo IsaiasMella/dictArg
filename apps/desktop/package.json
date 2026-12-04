@@ -1,13 +1,13 @@
 {
   "name": "@voice/desktop",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.7",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build --configLoader runner",
-    "empaquetar": "node scripts/empaquetar.mjs",
+    "package": "node scripts/package.mjs",
     "preview": "vite preview",
     "test": "vitest run --configLoader runner",
     "test:watch": "vitest --configLoader runner",

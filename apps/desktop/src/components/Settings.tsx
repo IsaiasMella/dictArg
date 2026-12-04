@@ -25,6 +25,7 @@ import UsagePanel from "./UsagePanel";
 
 const LANGUAGES = [
   { id: "es", label: "Español" },
+  { id: "es-419", label: "Español latino" },
   { id: "en", label: "Inglés" },
   { id: "", label: "Detectar solo" },
 ];
@@ -78,10 +79,7 @@ export default function Settings({ controller }: { controller: DictationControll
   useEffect(() => {
     void getSettings().then(apply);
     void getAutostart().then(setAutostartState);
-    // La versión sale del binario, no de un texto escrito a mano: es la única forma
-    // de que lo que dice la pantalla sea de verdad lo que está corriendo. Vive acá y
-    // no suelta en la barra lateral, donde era un número perdido abajo a la izquierda
-    // que no le decía nada a nadie hasta que alguien lo necesitaba para soporte.
+    // La versión sale del binario para que sea la que de verdad está corriendo.
     void getVersion()
       .then(setVersion)
       .catch(() => setVersion(""));
@@ -376,7 +374,7 @@ export default function Settings({ controller }: { controller: DictationControll
           note={
             autostart?.devBuild
               ? "En modo desarrollo se registra el binario de debug, que necesita el servidor de Vite. Activalo sobre la app instalada."
-              : "Dictarg arranca solo al iniciar sesión y se queda en la bandeja."
+              : "dictArg arranca solo al iniciar sesión y se queda en la bandeja."
           }
           on={autostart?.enabled ?? false}
           disabled={autostart === null || busy !== null}
@@ -387,7 +385,7 @@ export default function Settings({ controller }: { controller: DictationControll
               // seguirla, o el próximo «Guardar cambios» la pisaría con el valor
               // viejo. Se actualiza en el lugar y no releyendo todo, para no tirar
               // los cambios que la persona todavía no guardó.
-              setDraft((previo) => (previo ? { ...previo, autostartOptout: !enabled } : previo));
+              setDraft((previous) => (previous ? { ...previous, autostartOptout: !enabled } : previous));
               return {
                 kind: "ok",
                 text: enabled
@@ -401,7 +399,7 @@ export default function Settings({ controller }: { controller: DictationControll
 
         <UsagePanel model={view.model} userName={view.userName} />
 
-        {version && <p className="version">Dictarg v{version}</p>}
+        {version && <p className="version">dictArg v{version}</p>}
       </div>
     </>
   );

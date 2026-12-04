@@ -42,11 +42,7 @@ function useCountdown(cutsAt: number | undefined): number | null {
 /**
  * Si todavía toca mostrar el recordatorio del atajo.
  *
- * Con su propio `setTimeout`. Antes esto era una comparación de `Date.now()` hecha
- * en el render, sin temporizador: el cartel se apagaba **de casualidad**, porque el
- * cronómetro re-renderiza cada 250 ms y en algún render la cuenta daba falso. Si
- * alguien optimizaba el cronómetro —o el dictado terminaba antes—, el cartel quedaba
- * pegado.
+ * Usa su propio temporizador para no depender de que otra cosa vuelva a renderizar.
  */
 function useHint(startedAt: number | undefined, active: boolean): boolean {
   const [visible, setVisible] = useState(false);
@@ -57,14 +53,14 @@ function useHint(startedAt: number | undefined, active: boolean): boolean {
       return;
     }
 
-    const restante = HINT_MS - (Date.now() - startedAt);
-    if (restante <= 0) {
+    const left = HINT_MS - (Date.now() - startedAt);
+    if (left <= 0) {
       setVisible(false);
       return;
     }
 
     setVisible(true);
-    const id = window.setTimeout(() => setVisible(false), restante);
+    const id = window.setTimeout(() => setVisible(false), left);
     return () => window.clearTimeout(id);
   }, [active, startedAt]);
 
@@ -115,11 +111,8 @@ function Indicator({ snapshot }: { snapshot: DictationSnapshot }) {
     case "recording":
       return <Waveform active />;
     case "processing":
-      // Las barras de la onda se quedan y pasan a moverse solas, como hace Wispr
-      // Flow: la pastilla no cambia de forma, así que se lee como "lo que dijiste
-      // se está procesando" y no como otra cosa que apareció. El spinner de antes
-      // era un aro gris de 13 px y, con las animaciones de Windows apagadas, quedaba
-      // quieto: la pastilla parecía colgada justo en el momento de esperar.
+      // Las barras de la onda se quedan y pasan a moverse solas: la pastilla no cambia
+      // de forma, así que se lee como "lo que dijiste se está procesando".
       return (
         <span className="pill__loader" aria-hidden="true">
           {LOADER_BARS.map((i) => (

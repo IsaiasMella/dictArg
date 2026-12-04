@@ -7,7 +7,6 @@ import {
   dayLabel,
   duration,
   fullDate,
-  hoursLabel,
   monthLabel,
   num,
   relativeDayLabel,
@@ -74,42 +73,20 @@ describe("clockDuration", () => {
   });
 });
 
-describe("hoursLabel", () => {
-  it("abajo de una hora pasa a minutos", () => {
-    expect(hoursLabel(0.5)).toBe("30 min");
-  });
-
-  it("de una hora para arriba usa horas con coma", () => {
-    expect(hoursLabel(2.25)).toBe("2,3 h");
-  });
-
-  it("devuelve el vacío ante nada", () => {
-    expect(hoursLabel(0)).toBe("—");
-    expect(hoursLabel(Number.NaN)).toBe("—");
-  });
-});
-
-/**
- * El locale se fija y no se deja en `undefined`.
- *
- * Con `undefined`, `toLocale*` usa el del sistema, y una interfaz escrita entera en
- * castellano terminaba mezclando "27 de agosto" con "August 27" en la misma pantalla
- * según la máquina.
- */
 describe("fechas, siempre en el mismo locale", () => {
-  const agosto = new Date(2026, 7, 27, 14, 35);
+  const august = new Date(2026, 7, 27, 14, 35);
 
   it("el locale del producto es es-AR", () => {
     expect(LOCALE).toBe("es-AR");
   });
 
   it("escribe el mes en castellano", () => {
-    expect(shortDate(agosto)).toContain("agosto");
-    expect(shortDate(agosto)).not.toContain("August");
+    expect(shortDate(august)).toContain("agosto");
+    expect(shortDate(august)).not.toContain("August");
   });
 
   it("usa día/mes/año y no el orden estadounidense", () => {
-    expect(fullDate(agosto)).toBe("27/08/2026");
+    expect(fullDate(august)).toBe("27/08/2026");
   });
 
   it("abrevia el mes desde una clave YYYY-MM-DD", () => {
@@ -123,7 +100,7 @@ describe("fechas, siempre en el mismo locale", () => {
   });
 
   it("da la hora en 24 h", () => {
-    expect(timeOfDay(agosto.toISOString())).toBe("14:35");
+    expect(timeOfDay(august.toISOString())).toBe("14:35");
   });
 
   it("no rompe con una fecha corrupta", () => {
@@ -133,21 +110,21 @@ describe("fechas, siempre en el mismo locale", () => {
 });
 
 describe("relativeDayLabel", () => {
-  const hoy = new Date(2026, 8, 6, 15);
+  const today = new Date(2026, 8, 6, 15);
 
   it("dice Hoy y Ayer", () => {
-    expect(relativeDayLabel(new Date(2026, 8, 6, 9), hoy)).toBe("Hoy");
-    expect(relativeDayLabel(new Date(2026, 8, 5, 23), hoy)).toBe("Ayer");
+    expect(relativeDayLabel(new Date(2026, 8, 6, 9), today)).toBe("Hoy");
+    expect(relativeDayLabel(new Date(2026, 8, 5, 23), today)).toBe("Ayer");
   });
 
   it("de anteayer para atrás escribe la fecha con año", () => {
-    const etiqueta = relativeDayLabel(new Date(2026, 8, 4), hoy);
-    expect(etiqueta).toContain("2026");
-    expect(etiqueta).toContain("septiembre");
+    const label = relativeDayLabel(new Date(2026, 8, 4), today);
+    expect(label).toContain("2026");
+    expect(label).toContain("septiembre");
   });
 
   it("cruza el cambio de mes sin confundirse", () => {
-    const primeroDeSeptiembre = new Date(2026, 8, 1, 10);
-    expect(relativeDayLabel(new Date(2026, 7, 31, 10), primeroDeSeptiembre)).toBe("Ayer");
+    const firstOfSeptember = new Date(2026, 8, 1, 10);
+    expect(relativeDayLabel(new Date(2026, 7, 31, 10), firstOfSeptember)).toBe("Ayer");
   });
 });

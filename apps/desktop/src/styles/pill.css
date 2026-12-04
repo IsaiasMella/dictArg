@@ -2,23 +2,19 @@
    deja ver el escritorio. Nada acá debe capturar el mouse (además la ventana
    tiene ignore_cursor_events desde Rust).
 
-   Los colores y las tipografías son **los mismos que la ventana principal**.
-   Antes no lo eran: la pastilla tenía su propio fondo azulado, su propia fuente
-   y acentos azul y verde que en el resto de la aplicación no existen. Es la
-   superficie que el usuario ve todo el día, y era la que menos se parecía al
-   producto. */
+   Los colores y las tipografías son los mismos que los de la ventana principal. */
 
 :root {
   color-scheme: dark;
 
-  --bg: #171717;
+  --bg: #131417;
   --text: #fefefe;
   --text-2: #d6d6d6;
   --muted: #8a8a8a;
 
   /* El fondo de la cápsula va translúcido para que se apoye sobre lo que haya
      detrás en vez de recortarse contra el escritorio. */
-  --skin: rgba(23, 23, 23, 0.92);
+  --skin: rgba(19, 20, 23, 0.92);
   --edge: rgba(255, 255, 255, 0.1);
 
   --font: "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -106,7 +102,7 @@ body {
 
 /* --- grabando ---
    En blanco y negro, como el resto de la pastilla y de la aplicación: la paleta es
-   monocromática. Antes era rojo. */
+   monocromática. */
 .pill--recording {
   border-color: rgba(255, 255, 255, 0.3);
 }

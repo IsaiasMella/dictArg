@@ -126,8 +126,8 @@ fn recover(app: &AppHandle) {
         return;
     }
 
-    let veces = RECOVERIES.fetch_add(1, Ordering::SeqCst) + 1;
-    eprintln!("[dictarg] el webview no respondió al atajo; recargando (van {veces} en esta sesión)");
+    let times = RECOVERIES.fetch_add(1, Ordering::SeqCst) + 1;
+    eprintln!("[dictarg] el webview no respondió al atajo; recargando (van {times} en esta sesión)");
 
     // La notificación va por el sistema operativo y no por la pastilla a propósito:
     // si lo que se cayó es el proceso de WebView2, la pastilla también está muerta y
@@ -135,15 +135,15 @@ fn recover(app: &AppHandle) {
     let _ = app
         .notification()
         .builder()
-        .title("Dictarg no responde")
+        .title("dictArg no responde")
         .body("Se reinició la ventana. Volvé a apretar el atajo para dictar.")
         .show();
 
     // El dictado que la persona quiso empezar se perdió, y no hay forma de
     // recuperarlo: el audio nunca se llegó a capturar. Lo único honesto es que lo
     // sepa y vuelva a apretar.
-    for etiqueta in ["main", "pill"] {
-        restore(app, etiqueta);
+    for label in ["main", "pill"] {
+        restore(app, label);
     }
 
     // Una pastilla recreada nace centrada por Tauri y capturando el mouse: pierde la
@@ -164,11 +164,11 @@ fn recover(app: &AppHandle) {
 /// atrás y `reload()` no tiene sobre qué actuar. Ahí hay que reconstruirla desde la
 /// configuración, que es la misma que usó Tauri al arrancar: así la ventana nueva
 /// nace con las mismas propiedades y no hay una segunda definición que mantener.
-fn restore(app: &AppHandle, etiqueta: &str) {
-    let existente = app.get_webview_window(etiqueta);
+fn restore(app: &AppHandle, label: &str) {
+    let existing = app.get_webview_window(label);
 
-    if let Some(ventana) = &existente {
-        if ventana.reload().is_ok() {
+    if let Some(window) = &existing {
+        if window.reload().is_ok() {
             return;
         }
     }
@@ -178,26 +178,26 @@ fn restore(app: &AppHandle, etiqueta: &str) {
         .app
         .windows
         .iter()
-        .find(|w| w.label == etiqueta)
+        .find(|w| w.label == label)
         .cloned()
     else {
-        eprintln!("[dictarg] no hay configuración para la ventana {etiqueta}: no se puede recrear");
+        eprintln!("[dictarg] no hay configuración para la ventana {label}: no se puede recrear");
         return;
     };
 
     // Se destruye antes de recrear: dos ventanas con la misma etiqueta no pueden
     // convivir, y `build()` fallaría con la vieja todavía registrada.
-    if let Some(ventana) = existente {
-        let _ = ventana.destroy();
+    if let Some(window) = existing {
+        let _ = window.destroy();
     }
 
     match tauri::WebviewWindowBuilder::from_config(app, &config) {
         Ok(builder) => {
             if let Err(e) = builder.build() {
-                eprintln!("[dictarg] no se pudo recrear la ventana {etiqueta}: {e}");
+                eprintln!("[dictarg] no se pudo recrear la ventana {label}: {e}");
             }
         }
-        Err(e) => eprintln!("[dictarg] no se pudo preparar la ventana {etiqueta}: {e}"),
+        Err(e) => eprintln!("[dictarg] no se pudo preparar la ventana {label}: {e}"),
     }
 }
 
@@ -215,7 +215,7 @@ mod tests {
     /// El orden importa: `fetch_max` y no `store`, porque los ACK pueden llegar
     /// desordenados y un ACK viejo no puede pisar a uno nuevo.
     #[test]
-    fn un_ack_viejo_no_pisa_a_uno_nuevo() {
+    fn an_old_ack_does_not_override_a_newer_one() {
         LAST_ACK.store(0, Ordering::SeqCst);
 
         dictation_ack(5);
@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn una_secuencia_sin_ack_no_se_da_por_contestada() {
+    fn an_unacked_sequence_is_not_answered() {
         LAST_ACK.store(0, Ordering::SeqCst);
 
         dictation_ack(2);

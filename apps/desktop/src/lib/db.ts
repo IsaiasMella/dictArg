@@ -41,17 +41,17 @@ function db(): Promise<Database> {
 /**
  * Un término del vocabulario del usuario.
  *
- * Vive en SQLite, en la tabla `dictionary_terms`. Al dictar, `transcription.ts` manda
- * los términos a Deepgram para sesgar el reconocimiento y reemplaza las confusiones
- * en el texto.
+ * Vive en SQLite, en la tabla `dictionary_terms`. Al dictar, los
+ * términos van a Deepgram para sesgar el reconocimiento y `transcription.ts` reemplaza
+ * las confusiones en el texto.
  */
 export interface DictionaryTerm {
   id: string;
   /** Cómo hay que escribirlo. */
-  termino: string;
+  term: string;
   /** Cómo suele salir mal. Vacío = el término sólo sesga el reconocimiento. */
-  confusiones: string[];
-  creadoEn: string;
+  confusions: string[];
+  createdAt: string;
 }
 
 interface DictionaryRow {
@@ -64,9 +64,9 @@ interface DictionaryRow {
 function toDictionaryTerm(row: DictionaryRow): DictionaryTerm {
   return {
     id: String(row.id),
-    termino: row.term,
-    confusiones: JSON.parse(row.confusions) as string[],
-    creadoEn: row.created_at,
+    term: row.term,
+    confusions: JSON.parse(row.confusions) as string[],
+    createdAt: row.created_at,
   };
 }
 
@@ -77,10 +77,10 @@ export async function listDictionary(): Promise<DictionaryTerm[]> {
   return rows.map(toDictionaryTerm);
 }
 
-export async function addDictionaryTerm(termino: string, confusiones: string[]): Promise<DictionaryTerm> {
-  const term = termino.trim();
+export async function addDictionaryTerm(rawTerm: string, rawConfusions: string[]): Promise<DictionaryTerm> {
+  const term = rawTerm.trim();
   if (!term || term.length > 80) throw new Error("La palabra debe tener entre 1 y 80 caracteres.");
-  const clean = [...new Set(confusiones.map((c) => c.trim()).filter(Boolean))];
+  const clean = [...new Set(rawConfusions.map((c) => c.trim()).filter(Boolean))];
   const handle = await db();
   await handle.execute(
     `INSERT INTO dictionary_terms (term, confusions, created_at) VALUES ($1, $2, $3)
@@ -105,7 +105,8 @@ export async function saveTranscription(entry: {
 }): Promise<void> {
   const handle = await db();
   await handle.execute(
-    "INSERT INTO transcriptions (text, created_at, duration_seconds, model) VALUES ($1, $2, $3, $4)",
+    `INSERT INTO transcriptions (text, created_at, duration_seconds, model)
+     VALUES ($1, $2, $3, $4)`,
     [entry.text, new Date().toISOString(), entry.durationSeconds, entry.model],
   );
 }
@@ -151,12 +152,7 @@ export interface Page {
 /**
  * Una página del historial, más reciente arriba.
  *
- * **La búsqueda consulta toda la base, no lo que está cargado en pantalla.**
- * Antes esto traía 200 filas de una y no había forma de llegar a la 201: con
- * retención de un año y uso diario se pasan las 200 en pocas semanas, y a partir de
- * ahí buscar algo viejo devolvía "Ningún dictado coincide" con el dictado ahí
- * guardado. Con el historial viviendo sólo en la máquina del usuario, lo que
- * no se puede ver desde acá no se puede ver desde ningún lado.
+ * La búsqueda consulta toda la base, no sólo lo que está cargado en pantalla.
  *
  * La paginación va por cursor sobre `(created_at, id)` y no por `OFFSET`: con
  * OFFSET, un dictado nuevo mientras se scrollea corre todas las páginas siguientes y
@@ -178,45 +174,45 @@ export async function listTranscriptions(
 
   // Se pide una fila de más para saber si hay página siguiente, sin tener que
   // contar el total en cada scroll.
-  const pedido = limit + 1;
+  const fetchLimit = limit + 1;
 
-  const condiciones: string[] = [];
-  const parametros: (string | number)[] = [];
+  const conditions: string[] = [];
+  const params: (string | number)[] = [];
 
   if (term) {
-    parametros.push(`%${escapeLikePattern(term)}%`);
-    condiciones.push(`text LIKE $${parametros.length} ESCAPE '${BACKSLASH}'`);
+    params.push(`%${escapeLikePattern(term)}%`);
+    conditions.push(`text LIKE $${params.length} ESCAPE '${BACKSLASH}'`);
   }
 
   if (cursor) {
     // El orden es (created_at DESC, id DESC), así que "lo que sigue" es lo que tiene
     // fecha menor, o la misma fecha y un id menor. El id desempata: dos dictados
     // guardados en el mismo milisegundo no pueden hacer que una página saltee uno.
-    parametros.push(cursor.createdAt);
-    const fecha = `$${parametros.length}`;
-    parametros.push(cursor.id);
-    const id = `$${parametros.length}`;
-    condiciones.push(`(created_at < ${fecha} OR (created_at = ${fecha} AND id < ${id}))`);
+    params.push(cursor.createdAt);
+    const dateParam = `$${params.length}`;
+    params.push(cursor.id);
+    const id = `$${params.length}`;
+    conditions.push(`(created_at < ${dateParam} OR (created_at = ${dateParam} AND id < ${id}))`);
   }
 
-  const where = condiciones.length > 0 ? `WHERE ${condiciones.join(" AND ")}` : "";
-  parametros.push(pedido);
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(fetchLimit);
 
   const rows = await handle.select<Row[]>(
     `SELECT * FROM transcriptions
      ${where}
      ORDER BY created_at DESC, id DESC
-     LIMIT $${parametros.length}`,
-    parametros,
+     LIMIT $${params.length}`,
+    params,
   );
 
-  const hayMas = rows.length > limit;
+  const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map(toTranscription);
-  const ultimo = items[items.length - 1];
+  const last = items[items.length - 1];
 
   return {
     items,
-    next: hayMas && ultimo ? { createdAt: ultimo.createdAt, id: ultimo.id } : null,
+    next: hasMore && last ? { createdAt: last.createdAt, id: last.id } : null,
   };
 }
 
@@ -288,7 +284,7 @@ export async function pruneOldTranscriptions(days: number): Promise<number> {
  *
  * El texto no viaja: lo único que interesa de él es cuántas palabras tiene, y
  * eso lo cuenta SQLite contando espacios. Traer miles de transcripciones enteras
- * a memoria para después descartarlas sería tirar megabytes al pedo.
+ * a memoria para después descartarlas no tiene sentido.
  *
  * El resto de las cuentas se hacen en TypeScript y no en SQL a propósito: casi
  * todas dependen del **día local** del usuario, y `created_at` está en UTC. Con
@@ -308,32 +304,29 @@ export async function listUsageRows(): Promise<UsageRow[]> {
   const rows = await handle.select<
     { created_at: string; duration_seconds: number; model: string; words: number }[]
   >(
-    `WITH plano AS (
+    `WITH flat AS (
        SELECT created_at, duration_seconds, model,
-              -- Tabulaciones y saltos de linea a espacio. Sin esto no contaban
-              -- como separador: tres palabras separadas por saltos daban 1.
+              -- Tabulaciones y saltos de línea a espacio, para que cuenten como separador.
               replace(replace(replace(text, char(9), ' '), char(10), ' '), char(13), ' ') AS t
        FROM transcriptions
      ),
-     junto AS (
+     collapsed AS (
        SELECT created_at, duration_seconds, model,
               -- Colapsa las corridas de espacios. Cuatro pasadas cubren hasta 16
               -- seguidos, que es más de lo que produce cualquier transcriptor; lo que
               -- sobre de ahí sólo puede inflar el número, nunca desinflarlo.
               trim(replace(replace(replace(replace(t, '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' ')) AS t
-       FROM plano
+       FROM flat
      )
      SELECT created_at,
             duration_seconds,
             model,
-            -- Palabras = separadores + 1. Antes se contaban los espacios del texto
-            -- crudo, así que dos espacios seguidos inflaban el número y con él las
-            -- "palabras por minuto" y el costo por mil palabras.
+            -- Palabras = separadores + 1.
             CASE
               WHEN t = '' THEN 0
               ELSE length(t) - length(replace(t, ' ', '')) + 1
             END AS words
-     FROM junto
+     FROM collapsed
      ORDER BY created_at ASC`,
   );
 

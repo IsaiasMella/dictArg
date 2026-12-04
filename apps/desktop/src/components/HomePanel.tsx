@@ -40,11 +40,6 @@ export default function HomePanel({ onOpen }: { onOpen: (section: Section) => vo
   const average = dictations > 0 ? (usage?.totalSeconds ?? 0) / dictations : 0;
 
   // Se cotiza por modelo y se suma, igual que el Dashboard.
-  //
-  // Antes se cotizaba el total contra `settings.model`, un campo guardado que nadie
-  // actualizaba y que decía `whisper-large-v3` mientras se pagaba `nova-3`: la
-  // tarjeta mostraba menos de la mitad del gasto real y no coincidía con el
-  // Dashboard, que sí lo hacía bien.
   const apiCost = (usage?.byModel ?? []).reduce(
     (total, entry) => total + costOf(entry.seconds, entry.model),
     0,
@@ -70,7 +65,7 @@ export default function HomePanel({ onOpen }: { onOpen: (section: Section) => vo
             Nombres propios, jerga de tu laburo, marcas. Cargalas una vez y deja de escribirlas mal.
           </span>
         </div>
-        <button type="button" className="promo__action" onClick={() => onOpen("diccionario")}>
+        <button type="button" className="promo__action" onClick={() => onOpen("dictionary")}>
           Abrir diccionario
         </button>
       </div>
@@ -78,7 +73,7 @@ export default function HomePanel({ onOpen }: { onOpen: (section: Section) => vo
       <div className="sectionhead">
         <h2 className="sectionhead__title">Últimos dictados</h2>
         {recent.length > 0 && (
-          <button type="button" className="btn--tiny" onClick={() => onOpen("historial")}>
+          <button type="button" className="btn--tiny" onClick={() => onOpen("history")}>
             Ver todo
           </button>
         )}

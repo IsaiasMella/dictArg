@@ -5,18 +5,8 @@ import { CloseIcon } from "./icons";
 /**
  * Las pantallas que se abren encima de la aplicación: Ajustes y Ayuda.
  *
- * **Es un `<dialog>` nativo, no un portal.** La razón por la que normalmente se
- * recurre a `createPortal` es escapar del `overflow: hidden` y de los contextos de
- * apilamiento de los padres —acá, el `.panel` recorta y la barra lateral apila—. El
- * `<dialog>` con `showModal()` sale al *top layer* del navegador, que está por encima
- * de todo el documento sin importar dónde esté el nodo en el árbol. Resuelve el mismo
- * problema sin mover nada de lugar, y además trae gratis el foco atrapado, el cierre
- * con Escape y el `::backdrop`.
- *
- * Es el mismo camino que ya tomó `ConfirmDialog`, y por el mismo motivo de fondo: el
- * `confirm()` del navegador bloquea el hilo del webview, y ese webview es el que
- * sostiene la máquina de estados del dictado. `showModal()` no bloquea nada porque es
- * un elemento del DOM, no una llamada síncrona al host.
+ * Es un `<dialog>` nativo: `showModal()` lo dibuja por encima de todo el documento y ya
+ * trae el foco atrapado, el cierre con Escape y el `::backdrop`.
  *
  * **El contenido se monta al abrir y se desmonta al cerrar.** Es deliberado: Ajustes
  * tiene que releer la configuración cada vez que se abre, porque pudo cambiar por
