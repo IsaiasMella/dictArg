@@ -12,6 +12,12 @@ Está hecha con Tauri 2: la interfaz en React + TypeScript y el resto en Rust.
 
 ¿La estás evaluando para un proceso de selección? Tenés mi permiso para descargarla, ejecutarla y probarla.
 
+## Probala
+
+1. [Descargá el instalador](https://github.com/IsaiasMella/dictArg/releases/latest) y abrilo. Como no está firmado, Windows puede mostrar una advertencia: tocá "Más información" y después "Ejecutar de todas formas".
+2. Cargá en Ajustes tu key de [Deepgram](https://console.deepgram.com). La de [Groq](https://console.groq.com/keys) es opcional y sirve para formatear el texto.
+3. Poné el cursor donde quieras escribir, apretá `Ctrl + Windows`, hablá y volvé a apretar.
+
 ## Cómo funciona
 
 ```mermaid

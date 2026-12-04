@@ -12,6 +12,12 @@ It is built with Tauri 2: the interface in React + TypeScript and everything els
 
 Evaluating it as part of a hiring process? You have my permission to download it, run it and try it out.
 
+## Try it
+
+1. [Download the installer](https://github.com/IsaiasMella/dictArg/releases/latest) and open it. It isn't signed, so Windows may show a warning: click "More info" and then "Run anyway".
+2. Add your [Deepgram](https://console.deepgram.com) key in Settings ("Ajustes"). The [Groq](https://console.groq.com/keys) key is optional and is used to format the text.
+3. Put the cursor where you want to write, press `Ctrl + Windows`, speak, and press it again.
+
 ## How it works
 
 ```mermaid
