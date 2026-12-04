@@ -1,8 +1,12 @@
 # dictArg
 
+Español | [English](README.en.md)
+
 [![CI](https://github.com/IsaiasMella/dictArg/actions/workflows/ci.yml/badge.svg)](https://github.com/IsaiasMella/dictArg/actions/workflows/ci.yml)
 
-App de escritorio para Windows que dicta por voz y pega el texto en la aplicación donde tenés el cursor. Apretás `Ctrl + Windows`, hablás, volvés a apretar y el texto aparece.
+Hablar es más rápido que escribir, pero lo que dictás sale con muletillas y sin puntuación. dictArg lo limpia y lo pega en la aplicación de Windows donde tenés el cursor.
+
+Apretás `Ctrl + Windows`, hablás, volvés a apretar y el texto aparece.
 
 Está hecha con Tauri 2: la interfaz en React + TypeScript y el resto en Rust.
 
