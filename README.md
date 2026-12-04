@@ -6,6 +6,8 @@ App de escritorio para Windows que dicta por voz y pega el texto en la aplicaci�
 
 Está hecha con Tauri 2: la interfaz en React + TypeScript y el resto en Rust.
 
+¿La estás evaluando para un proceso de selección? Tenés mi permiso para descargarla, ejecutarla y probarla.
+
 ## Cómo funciona
 
 ```mermaid
@@ -22,6 +24,7 @@ flowchart LR
 - **No confiar en el modelo de IA.** A veces contesta el dictado en vez de formatearlo, lo resume o agrega palabras. Antes de pegar, la app compara la respuesta con lo que dijiste, y lo que no pasa el control vuelve a como lo dijiste. Está en [`review.rs`](apps/desktop/src-tauri/src/polish/review.rs) y [`compare.rs`](apps/desktop/src-tauri/src/polish/compare.rs).
 - **Un atajo de solo modificadores.** La función de Windows para registrar atajos no acepta `Ctrl + Windows`, porque exige una tecla final. Por eso la app usa un hook de teclado propio, en [`hotkey.rs`](apps/desktop/src-tauri/src/hotkey.rs).
 - **Detectar que la interfaz se colgó.** La grabación depende de una ventana oculta. Si no responde al atajo, la app avisa y la recupera, para que no hables sin que se esté grabando. Está en [`heartbeat.rs`](apps/desktop/src-tauri/src/heartbeat.rs).
+- **Cuidar las keys.** Se guardan en el llavero del sistema y los pedidos a Deepgram y Groq salen desde Rust. Una vez guardadas, la interfaz no las vuelve a leer. Está en [`keys.rs`](apps/desktop/src-tauri/src/keys.rs).
 
 El porqué de cada decisión está en [`DECISIONS.md`](DECISIONS.md).
 
@@ -111,4 +114,4 @@ LICENSE
 
 Código fuente disponible bajo [PolyForm Noncommercial 1.0.0](LICENSE). No es open source: el uso comercial no está permitido sin autorización.
 
-Si estás evaluando este proyecto como parte de un proceso de selección, tenés mi permiso para descargarlo, ejecutarlo y probarlo con ese fin.
+Si lo estás evaluando como parte de un proceso de selección, tenés mi permiso para descargarlo, ejecutarlo y probarlo con ese fin.
