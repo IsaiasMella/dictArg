@@ -1,21 +1,37 @@
 # dictArg
 
+[![CI](https://github.com/IsaiasMella/dictArg/actions/workflows/ci.yml/badge.svg)](https://github.com/IsaiasMella/dictArg/actions/workflows/ci.yml)
+
 App de escritorio para Windows que dicta por voz y pega el texto en la aplicación donde tenés el cursor. Apretás `Ctrl + Windows`, hablás, volvés a apretar y el texto aparece.
 
-## Licencia
+Está hecha con Tauri 2: la interfaz en React + TypeScript y el resto en Rust.
 
-Código fuente disponible bajo [PolyForm Noncommercial 1.0.0](LICENSE). No es open source: el uso comercial no está permitido sin autorización.
+## Cómo funciona
 
-Si estás evaluando este proyecto como parte de un proceso de selección, tenés mi permiso para descargarlo, ejecutarlo y probarlo con ese fin.
+```mermaid
+flowchart LR
+    A["Atajo global<br/>(Rust)"] --> B["Grabación<br/>(React)"]
+    B --> C["Transcripción<br/>(Rust + Deepgram)"]
+    C --> D["Formateo y control<br/>(Rust + Groq)"]
+    D --> E["Historial<br/>(SQLite)"]
+    E --> F["Pegado donde<br/>estabas (Rust)"]
+```
 
-## Qué hace y cómo funciona
+## Lo más difícil
+
+- **No confiar en el modelo de IA.** A veces contesta el dictado en vez de formatearlo, lo resume o agrega palabras. Antes de pegar, la app compara la respuesta con lo que dijiste, y lo que no pasa el control vuelve a como lo dijiste. Está en [`review.rs`](apps/desktop/src-tauri/src/polish/review.rs) y [`compare.rs`](apps/desktop/src-tauri/src/polish/compare.rs).
+- **Un atajo de solo modificadores.** La función de Windows para registrar atajos no acepta `Ctrl + Windows`, porque exige una tecla final. Por eso la app usa un hook de teclado propio, en [`hotkey.rs`](apps/desktop/src-tauri/src/hotkey.rs).
+- **Detectar que la interfaz se colgó.** La grabación depende de una ventana oculta. Si no responde al atajo, la app avisa y la recupera, para que no hables sin que se esté grabando. Está en [`heartbeat.rs`](apps/desktop/src-tauri/src/heartbeat.rs).
+
+El porqué de cada decisión está en [`DECISIONS.md`](DECISIONS.md).
+
+## Qué hace
 
 - **Atajo global.** Por defecto es `Ctrl + Windows` (en Ajustes figura como `Ctrl+Super`). Una pulsación empieza a grabar y la siguiente termina. En Ajustes se puede cambiar el atajo o pasar a "mantener apretado para hablar".
 - **Transcripción por API.** El audio se manda a Deepgram (modelo `nova-3`).
 - **Formateo.** El texto pasa por un modelo de Groq (`openai/gpt-oss-20b`) que saca muletillas, corrige la puntuación y escribe números y listas. Viene prendido por defecto y se apaga con el switch "Formatear el texto" en Ajustes. Si el formateo falla, se pega el texto tal cual salió de la transcripción.
 - **Pegado.** El texto se copia al portapapeles y se pega con `Ctrl+V` en la ventana donde estabas. Si tenías algo copiado, vuelve al portapapeles después de pegar. Viene prendido por defecto y se puede apagar en Ajustes.
 - **Datos locales.** El historial y el diccionario se guardan en SQLite, en `%APPDATA%\com.isaias.voice\voice.db`. No hay cuentas ni servidor propio: cada persona usa sus propias keys.
-- **Stack.** Tauri 2, con la interfaz en React + TypeScript y el resto en Rust: atajo, pedidos a las APIs, portapapeles y base de datos.
 
 La app también tiene un Historial con búsqueda, un Diccionario de palabras propias y un Dashboard de uso y costo estimado.
 
@@ -93,4 +109,6 @@ LICENSE
 
 ## Licencia
 
-[PolyForm Noncommercial 1.0.0](LICENSE).
+Código fuente disponible bajo [PolyForm Noncommercial 1.0.0](LICENSE). No es open source: el uso comercial no está permitido sin autorización.
+
+Si estás evaluando este proyecto como parte de un proceso de selección, tenés mi permiso para descargarlo, ejecutarlo y probarlo con ese fin.

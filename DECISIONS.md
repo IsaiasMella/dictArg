@@ -25,7 +25,7 @@ Por qué dictArg está hecho así. Las decisiones tienen un motivo escrito por e
 - **Alternativas descartadas:** un backend propio con login.
 
 ### Pedidos a las APIs desde Rust
-- **Decisión:** los pedidos a Deepgram y a Groq salen desde Rust (`stt.rs`, `polish/`). Las keys se leen en Rust (`keys.rs`), y el webview no tiene permiso de red: la CSP solo permite `connect-src 'self' ipc: http://ipc.localhost`.
+- **Decisión:** los pedidos a Deepgram y a Groq salen desde Rust (`stt.rs`, `polish/`). Las keys se leen en Rust (`keys.rs`), y el webview no puede hacer pedidos a otros servidores: la CSP solo permite `connect-src 'self' ipc: http://ipc.localhost`. Lo único que carga de afuera son las fuentes de Google.
 - **Motivo:** según los comentarios del código, Deepgram rechaza por CORS los pedidos REST hechos desde un navegador, y así la credencial nunca entra al proceso que dibuja la interfaz.
 - **Alternativas descartadas:** no hay registradas.
 
