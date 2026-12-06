@@ -34,7 +34,7 @@ export function duration(seconds: number, empty = "—"): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return empty;
   if (seconds < 60) return `${Math.round(seconds)} s`;
   if (seconds < 3600) return `${comma(seconds / 60)} min`;
-  return `${comma(seconds / 3600)} h`;
+  return `${comma(seconds / 3600)} Hs`;
 }
 
 /** "27 de agosto". */

@@ -12,7 +12,8 @@ pub(super) fn read_number(words: &[&str]) -> Option<(u64, usize)> {
 
     loop {
         match words.get(i).copied() {
-            Some("mil") if thousands == 0 => {
+            // "en 2024 mil personas" no es 2.024.000: sólo multiplica de 999 para abajo.
+            Some("mil") if thousands == 0 && group.is_none_or(|g| g < 1000) => {
                 thousands = group.take().unwrap_or(1).saturating_mul(1000);
                 i += 1;
             }
@@ -38,6 +39,11 @@ pub(super) fn read_number(words: &[&str]) -> Option<(u64, usize)> {
 
 /// Un número menor que mil: "ciento treinta y cinco", "veinte", "seis".
 fn read_group(words: &[&str]) -> Option<(u64, usize)> {
+    // Ya en cifras: "20" en "20 mil".
+    if let Some(value) = words.first().and_then(|p| p.parse::<u64>().ok()) {
+        return Some((value, 1));
+    }
+
     let mut i = 0;
     let mut value = 0;
 

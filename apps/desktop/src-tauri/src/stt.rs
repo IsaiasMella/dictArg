@@ -58,7 +58,7 @@ pub async fn transcribe(
     audio: Vec<u8>,
     mime: &str,
     language: &str,
-    keywords: &[String],
+    hints: &[&str],
 ) -> Result<String, String> {
     let key = crate::keys::deepgram(app).ok_or_else(|| {
         let place = app
@@ -89,27 +89,33 @@ pub async fn transcribe(
     if !language.is_empty() {
         query.push(("language", language));
     }
-    for keyword in keywords.iter().take(100) {
-        if !keyword.trim().is_empty() {
-            query.push(("keyterm", keyword));
+    let base_len = query.len();
+    query.extend(hints.iter().map(|hint| ("keyterm", *hint)));
+
+    let (status, body) = loop {
+        let response = client
+            .post(ENDPOINT)
+            .query(&query)
+            .header("Authorization", format!("Token {key}"))
+            .header("Content-Type", if mime.is_empty() { "audio/webm" } else { mime })
+            .body(audio.clone())
+            .send()
+            .await
+            .map_err(describe_network_error)?;
+
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .map_err(|e| format!("no se pudo leer la respuesta de Deepgram: {e}"))?;
+
+        // El diccionario es una ayuda: si no entra, se dicta sin él.
+        if query.len() > base_len && exceeds_hint_limit(status.as_u16(), &body) {
+            query.truncate(base_len);
+            continue;
         }
-    }
-
-    let response = client
-        .post(ENDPOINT)
-        .query(&query)
-        .header("Authorization", format!("Token {key}"))
-        .header("Content-Type", if mime.is_empty() { "audio/webm" } else { mime })
-        .body(audio)
-        .send()
-        .await
-        .map_err(describe_network_error)?;
-
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|e| format!("no se pudo leer la respuesta de Deepgram: {e}"))?;
+        break (status, body);
+    };
 
     if !status.is_success() {
         return Err(describe_http_error(status.as_u16(), &body));
@@ -126,6 +132,10 @@ pub async fn transcribe(
         .unwrap_or_default();
 
     Ok(transcript.trim().to_string())
+}
+
+fn exceeds_hint_limit(status: u16, body: &str) -> bool {
+    status == 400 && body.to_lowercase().contains("keyterm limit")
 }
 
 fn describe_network_error(error: reqwest::Error) -> String {

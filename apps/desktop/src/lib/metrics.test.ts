@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { UsageRow } from "./db";
+import type { FormattingUse, UsageRow } from "./db";
 import { TYPING_WPM, computeMetrics, series } from "./metrics";
 
 /**
@@ -11,11 +11,28 @@ import { TYPING_WPM, computeMetrics, series } from "./metrics";
  * falla según la zona horaria de la máquina que lo corre. Ésa es exactamente la clase
  * de error que estos tests existen para atajar.
  */
+/** Sin formateo: que los tests de siempre sigan midiendo sólo la transcripción. */
+const UNFORMATTED: FormattingUse = {
+  status: "omitido",
+  reason: "desactivado",
+  model: null,
+  inputTokens: null,
+  cachedTokens: null,
+  outputTokens: null,
+  rawChars: 0,
+  textChars: 0,
+};
+
 function row(
   date: Date,
-  { seconds = 60, words = 100, model = "nova-3" }: Partial<Omit<UsageRow, "createdAt">> = {},
+  {
+    seconds = 60,
+    words = 100,
+    model = "nova-3",
+    formatting = UNFORMATTED,
+  }: Partial<Omit<UsageRow, "createdAt">> = {},
 ): UsageRow {
-  return { createdAt: date.toISOString(), seconds, words, model };
+  return { createdAt: date.toISOString(), seconds, words, model, formatting };
 }
 
 /** Un día a las 10 de la mañana, hora local. */
@@ -26,6 +43,30 @@ function day(year: number, month: number, dayOfMonth: number, hour = 10): Date {
 const TODAY = day(2026, 9, 6, 15);
 
 describe("computeMetrics", () => {
+  it("suma Deepgram y Groq y los informa por separado", () => {
+    const formatted: FormattingUse = {
+      ...UNFORMATTED,
+      status: "aplicado",
+      reason: null,
+      model: "openai/gpt-oss-20b",
+      inputTokens: 1_000_000,
+      cachedTokens: 0,
+      outputTokens: 0,
+    };
+    const m = computeMetrics([row(day(2026, 9, 6), { seconds: 3600, formatting: formatted })], TODAY)!;
+    expect(m.total.transcriptionCost).toBeCloseTo(0.258, 10);
+    expect(m.total.formattingCost).toBeCloseTo(0.075, 10);
+    expect(m.total.cost).toBeCloseTo(0.333, 10);
+    expect(m.estimatedFormatting).toBe(0);
+  });
+
+  it("cuenta cuántos dictados tienen el formateo estimado", () => {
+    const old: FormattingUse = { ...UNFORMATTED, status: "aplicado", reason: null, rawChars: 100, textChars: 100 };
+    const m = computeMetrics([row(day(2026, 9, 6), { formatting: old })], TODAY)!;
+    expect(m.estimatedFormatting).toBe(1);
+    expect(m.total.formattingCost).toBeGreaterThan(0);
+  });
+
   it("devuelve null sin dictados", () => {
     expect(computeMetrics([], TODAY)).toBeNull();
   });
@@ -217,7 +258,7 @@ describe("computeMetrics", () => {
     const m = computeMetrics(
       [
         row(day(2026, 9, 6), { seconds: 10, model: "whisper-large-v3" }),
-        row(day(2026, 9, 6), { seconds: 100, model: "nova-3" }),
+        row(day(2026, 9, 6), { seconds: 100, model: "nova-3", formatting: UNFORMATTED }),
       ],
       TODAY,
     );
@@ -271,7 +312,7 @@ describe("computeMetrics", () => {
     it("ignora una fila corrupta y calcula con el resto", () => {
       const m = computeMetrics(
         [
-          { createdAt: "no soy una fecha", seconds: 60, words: 100, model: "nova-3" },
+          { createdAt: "no soy una fecha", seconds: 60, words: 100, model: "nova-3", formatting: UNFORMATTED },
           row(day(2026, 9, 4)),
           row(day(2026, 9, 6)),
         ],
@@ -286,7 +327,7 @@ describe("computeMetrics", () => {
     it("no se rompe si la corrupta es la primera del arreglo", () => {
       const m = computeMetrics(
         [
-          { createdAt: "", seconds: 30, words: 10, model: "nova-3" },
+          { createdAt: "", seconds: 30, words: 10, model: "nova-3", formatting: UNFORMATTED },
           row(day(2026, 9, 6)),
         ],
         TODAY,
@@ -301,7 +342,7 @@ describe("computeMetrics", () => {
       // Devolver ceros se leería como "no usaste la app", que es falso y peor que
       // no mostrar nada.
       const m = computeMetrics(
-        [{ createdAt: "basura", seconds: 60, words: 100, model: "nova-3" }],
+        [{ createdAt: "basura", seconds: 60, words: 100, model: "nova-3", formatting: UNFORMATTED }],
         TODAY,
       );
       expect(m).toBeNull();

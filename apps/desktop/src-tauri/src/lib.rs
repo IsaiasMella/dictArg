@@ -1,6 +1,7 @@
 mod autostart;
 mod contact;
 mod db;
+mod dictionary;
 mod dictation;
 mod dpapi;
 mod focus;

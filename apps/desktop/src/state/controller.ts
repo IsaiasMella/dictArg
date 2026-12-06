@@ -392,6 +392,10 @@ export class DictationController {
         text: dictation.text,
         durationSeconds,
         model: dictation.model,
+        rawText: dictation.raw,
+        formatStatus: dictation.formatting.status,
+        formatReason: dictation.formatting.reason,
+        formatUsage: dictation.formatting.usage,
       });
     } catch (error) {
       console.error("[dictarg] no se pudo guardar en el historial:", error);

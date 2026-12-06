@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { DictationError } from "../state/types";
-import { type DictionaryTerm, listDictionary } from "./db";
+import { listDictionary } from "./db";
 
 /**
  * Las dos mitades del dictado, vistas desde la interfaz.
@@ -32,6 +32,30 @@ export interface DictationResult {
    * Es la constante `MODEL` de `stt.rs`: el modelo real, no una preferencia guardada.
    */
   model: string;
+  /** Lo que devolvió la transcripción, antes de formatear. */
+  raw: string;
+  formatting: FormattingOutcome;
+}
+
+/**
+ * Qué pasó con el formateo. Se guarda con el dictado para poder saber después por qué
+ * un texto salió sin formatear.
+ */
+export interface FormattingOutcome {
+  status: "omitido" | "aplicado" | "fallback";
+  /** Un código, nunca contenido. Los define `polish/`. */
+  reason: string | null;
+  /** Los tokens que cobró Groq. `null` cuando no hubo pedido. */
+  usage: TokenUsage | null;
+}
+
+/** Lo que informó Groq en el pedido de formateo. Lo arma `polish/groq.rs`. */
+export interface TokenUsage {
+  model: string;
+  inputTokens: number;
+  /** La parte de `inputTokens` que salió del caché del proveedor. */
+  cachedTokens: number;
+  outputTokens: number;
 }
 
 /**
@@ -50,28 +74,16 @@ export async function transcribe(blob: Blob, language: string): Promise<Dictatio
   );
 
   try {
-    const result = await invoke<DictationResult>("transcribe_audio", {
+    return await invoke<DictationResult>("transcribe_audio", {
       audio,
       mime: blob.type || "audio/webm",
       language,
-      keywords: terms.map((term) => term.term).slice(0, 100),
+      terms,
     });
-    return { ...result, text: fixConfusions(result.text, terms) };
   } catch (error) {
     // Los comandos rechazan con el mensaje ya escrito para el usuario.
     throw new DictationError(typeof error === "string" ? error : String(error));
   }
-}
-
-/** Cambia cada confusión por su término. Primero las más largas. */
-function fixConfusions(text: string, terms: DictionaryTerm[]): string {
-  return terms
-    .flatMap(({ term, confusions }) => confusions.map((confusion) => ({ confusion, term })))
-    .sort((a, b) => b.confusion.length - a.confusion.length)
-    .reduce((fixed, { confusion, term }) => {
-      const escaped = confusion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return fixed.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"), () => term);
-    }, text);
 }
 
 /**

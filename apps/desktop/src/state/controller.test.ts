@@ -66,6 +66,8 @@ vi.mock("../lib/transcription", () => ({
 const dictated = {
   text: "Llamar al contador.",
   model: "nova-3",
+  raw: "llamar al contador",
+  formatting: { status: "aplicado", reason: null, usage: null },
 };
 
 let controller: DictationController;
@@ -124,7 +126,7 @@ describe("un dictado", () => {
     await controller.toggle();
 
     expect(fakes.saveTranscription).toHaveBeenCalledWith(
-      expect.objectContaining({ text: dictated.text, durationSeconds: 2 }),
+      expect.objectContaining({ text: dictated.text, rawText: dictated.raw, durationSeconds: 2 }),
     );
     expect(fakes.injectText).toHaveBeenCalledWith(dictated.text, true);
 

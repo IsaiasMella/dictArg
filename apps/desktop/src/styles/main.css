@@ -603,7 +603,8 @@ p {
   padding: 9px 15px;
   border: none;
   border-radius: 8px;
-  background: var(--bg);
+  /* Negro azulado, para que tire al azul de acento sin dejar de ser negro. */
+  background: #0f1828;
   color: var(--text);
   font: inherit;
   font-weight: 500;
@@ -611,7 +612,7 @@ p {
   flex: none;
 }
 
-.promo__action:hover { background: #262a32; }
+.promo__action:hover { background: #1a2740; }
 .promo__action:active { transform: translateY(1px); }
 
 /* La versión, al pie de Ajustes. Se puede seleccionar para copiarla. */
@@ -822,7 +823,7 @@ p {
 .col__bar {
   position: relative;
   width: 55%;
-  max-width: 10px;
+  max-width: var(--bar-max, 10px);
   min-height: 2px;
   border-radius: 4px 4px 0 0;
   background: #434a58;
@@ -831,6 +832,11 @@ p {
 .col.is-on .col__bar {
   background: linear-gradient(180deg, var(--blue-1), var(--blue-3));
 }
+
+/* Barras anchas: esquinas más redondeadas y la bolita un poco más grande, para que no
+   se pierda arriba de un bloque ancho. */
+.cols--few .col__bar { border-radius: 7px 7px 0 0; }
+.cols--few .col.is-on .col__bar::after { top: -6px; width: 12px; height: 12px; }
 
 /* La guía que baja desde arriba hasta la barra señalada. */
 .col.is-on::before {
@@ -891,6 +897,14 @@ p {
   font-size: 11px;
   color: var(--muted-2);
 }
+
+/* Un rótulo debajo de cada barra, cuando son pocas. */
+.axis--each span {
+  flex: 1;
+  text-align: center;
+}
+
+.axis--each .is-on { color: var(--text-2); }
 
 .dots {
   display: grid;

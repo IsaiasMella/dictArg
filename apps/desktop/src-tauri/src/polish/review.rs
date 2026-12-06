@@ -1,26 +1,48 @@
 //! Decide si lo que contestó el modelo se puede pegar.
 
-use super::compare::added_word;
+use super::compare::compare;
+use super::digits::numbers_to_digits;
 use super::prompt::strip_tags;
-use super::words::comparable_length;
+use super::repair::repair;
+use super::voseo::restore_voseo;
+use super::words::{comparable_length, comparable_pieces};
+use super::{failure, Failure};
 
-pub(super) fn review(raw: &str, answer: &str) -> Result<String, String> {
-    let cleaned = strip_wrapping_quotes(strip_tags(answer).trim());
+#[derive(Debug)]
+pub(super) struct Reviewed {
+    pub(super) text: String,
+    /// Si alguna oración volvió a como se dictó.
+    pub(super) repaired: bool,
+}
+
+pub(super) fn review(raw: &str, answer: &str) -> Result<Reviewed, Failure> {
+    let cleaned = restore_voseo(raw, &strip_wrapping_quotes(strip_tags(answer).trim()));
 
     // Un modelo que devuelve vacío no está formateando nada: mejor el crudo.
     if cleaned.is_empty() {
-        return Err("respuesta vacía".to_string());
+        return Err(failure("respuesta_vacia", "respuesta vacía"));
     }
 
     if let Some(reason) = looks_wrong(raw, &cleaned) {
-        return Err(reason);
+        return Err(failure("respuesta_rara", reason));
     }
 
-    if let Some(word) = added_word(raw, &cleaned) {
-        return Err(format!("el formateo introdujo la palabra \"{word}\""));
-    }
+    let Some(reason) = problem(raw, &cleaned) else {
+        return Ok(Reviewed { text: numbers_to_digits(&cleaned), repaired: false });
+    };
 
-    Ok(cleaned)
+    // Un error no tira abajo el dictado entero: vuelve al crudo sólo la oración que lo
+    // tiene. Lo que sale pasa otra vez por las mismas guardas.
+    match repair(raw, &cleaned) {
+        Some(text) if looks_wrong(raw, &text).is_none() && problem(raw, &text).is_none() => {
+            Ok(Reviewed { text: numbers_to_digits(&text), repaired: true })
+        }
+        _ => Err(reason),
+    }
+}
+
+fn problem(raw: &str, formatted: &str) -> Option<Failure> {
+    compare(&comparable_pieces(raw), &comparable_pieces(formatted)).err()
 }
 
 /// Frases con las que un modelo se planta en vez de trabajar.
@@ -108,6 +130,8 @@ fn strip_wrapping_quotes(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::polish::compare::added_word;
+    use crate::polish::prompt::SYSTEM;
 
     #[test]
     fn discards_a_model_refusal() {
@@ -204,5 +228,23 @@ mod tests {
             del veinte veintiséis, y ahora con un formato fecha once del dos del veinte veintiséis.";
 
         assert!(looks_wrong(raw, "Fecha 11/02/2026.").is_some());
+    }
+
+    /// Un ejemplo que la guarda rechaza le enseña al modelo a que lo descarten.
+    #[test]
+    fn prompt_examples_pass_the_guards() {
+        let examples = SYSTEM.split("Ejemplos:").nth(1).unwrap();
+        let cases: Vec<_> = examples
+            .split("<transcripcion>")
+            .skip(1)
+            .map(|case| case.split_once("</transcripcion>").unwrap())
+            .collect();
+
+        assert!(cases.len() >= 5);
+        for (raw, formatted) in cases {
+            let reviewed = review(raw, formatted).unwrap();
+            assert!(!reviewed.repaired, "{formatted}");
+            assert_eq!(reviewed.text, formatted.trim());
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! Busca palabras que el modelo haya agregado.
+//! Compara lo dictado con lo formateado, palabra por palabra.
 //!
 //! Es la defensa contra las fallas **silenciosas**: agregar una oración, "mejorar" la
 //! redacción o cambiar una palabra por un sinónimo pasa cualquier control de largo. La regla
@@ -10,19 +10,75 @@
 //! vez también cuenta como agregar.
 
 use super::numbers::month;
-use super::words::{comparable_pieces, comparable_words, Piece};
+use super::words::Piece;
+use super::{failure, Failure};
 
-/// La primera palabra que no sale de lo dictado. Queda en el log para entender qué hizo el
-/// modelo.
+/// Que no haya palabras inventadas ni se haya perdido una importante.
+pub(super) fn compare(raw_pieces: &[Piece], new_pieces: &[Piece]) -> Result<(), Failure> {
+    let free = match_words(raw_pieces, new_pieces).map_err(|word| {
+        failure("palabra_nueva", format!("el formateo introdujo la palabra \"{word}\""))
+    })?;
+
+    match (0..raw_pieces.len()).find(|&i| free[i] && matters(raw_pieces, i)) {
+        Some(i) => Err(failure(
+            "palabra_perdida",
+            format!("el formateo perdió la palabra \"{}\"", raw_pieces[i].word),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// La primera palabra nueva, para fijar en los tests qué cuenta como nueva.
+#[cfg(test)]
 pub(super) fn added_word(raw: &str, formatted: &str) -> Option<String> {
+    use super::words::comparable_pieces;
+    match_words(&comparable_pieces(raw), &comparable_pieces(formatted)).err()
+}
+
+/// Las palabras que el formateo no puede borrar: sin ellas cambia lo que se dijo.
+///
+/// "El lunes, no, perdón, el martes" convertido en "El lunes. El martes." no inventa nada
+/// y dice otra cosa. Una palabra repetida por trabarse ("no no") sí se puede borrar.
+fn matters(raw_pieces: &[Piece], i: usize) -> bool {
+    let word = raw_pieces[i].word.as_str();
+    let repeated = (i > 0 && raw_pieces[i - 1].word == word)
+        || raw_pieces.get(i + 1).is_some_and(|p| p.word == word);
+    let is_number = word != "1" && word.parse::<u64>().is_ok();
+
+    !repeated && (is_number || matches!(word, "no" | "ni" | "nunca" | "sin" | "perdon"))
+}
+
+/// Gasta una palabra del crudo por cada una de la salida. Devuelve las que sobraron, o la
+/// primera de la salida que no sale de ningún lado.
+fn match_words(raw_pieces: &[Piece], new_pieces: &[Piece]) -> Result<Vec<bool>, String> {
     // Una lista y no un contador: el año en pares necesita saber qué está al lado
     // de qué en el crudo.
-    let raw_pieces = comparable_pieces(raw);
     let mut free = vec![true; raw_pieces.len()];
+    let mut i = 0;
 
-    comparable_words(formatted)
-        .into_iter()
-        .find(|word| !spend(&raw_pieces, &mut free, word))
+    while i < new_pieces.len() {
+        let word = &new_pieces[i].word;
+        if spend(raw_pieces, &mut free, word) {
+            i += 1;
+            continue;
+        }
+
+        // Una palabra separada en dos: "porque" → "por qué", "sino" → "si no".
+        let following = new_pieces.get(i + 1).filter(|p| has_no_digits(word) && has_no_digits(&p.word));
+        let split_word = following.and_then(|following| {
+            let joined = format!("{word}{}", following.word);
+            (0..raw_pieces.len()).find(|&j| free[j] && raw_pieces[j].word == joined)
+        });
+        match split_word {
+            Some(j) => {
+                free[j] = false;
+                i += 2;
+            }
+            None => return Err(word.clone()),
+        }
+    }
+
+    Ok(free)
 }
 
 /// Busca en el crudo lo que justifica `word`, lo marca como usado y dice si lo
@@ -34,9 +90,51 @@ fn spend(raw_pieces: &[Piece], free: &mut [bool], word: &str) -> bool {
         return true;
     }
 
+    // Dos palabras que se escriben juntas: "de el" → "del", "a parte" → "aparte".
+    if let Some(i) = (1..raw_pieces.len()).find(|&i| {
+        let (before, after) = (raw_pieces[i - 1].word.as_str(), raw_pieces[i].word.as_str());
+        free[i - 1]
+            && free[i]
+            && !raw_pieces[i].pause_before
+            && has_no_digits(word)
+            && match word {
+                "del" => before == "de" && after == "el",
+                "al" => before == "a" && after == "el",
+                _ => word.strip_prefix(before) == Some(after),
+            }
+    }) {
+        free[i - 1] = false;
+        free[i] = false;
+        return true;
+    }
+
+    // "del 2026" → "de 2026", que es como se escriben las fechas.
+    if word == "de" {
+        if let Some(i) = (0..raw_pieces.len()).find(|&i| free[i] && raw_pieces[i].word == "del") {
+            free[i] = false;
+            return true;
+        }
+    }
+
     let Ok(number) = word.parse::<u64>() else {
         return false;
     };
+
+    // "seis y media" → "6:30" y "seis y cuarto" → "6:15". "Cuarto" llega como "4º".
+    let fraction = match number {
+        30 => Some("media"),
+        15 => Some("4º"),
+        _ => None,
+    };
+    if let Some(i) = (2..raw_pieces.len()).find(|&i| {
+        free[i]
+            && Some(raw_pieces[i].word.as_str()) == fraction
+            && raw_pieces[i - 1].word == "y"
+            && raw_pieces[i - 2].word.parse::<u64>().is_ok_and(|hour| (1..=24).contains(&hour))
+    }) {
+        free[i] = false;
+        return true;
+    }
 
     // Un mes escrito en número: "febrero" justifica el "02" de "11/02/2026".
     if (1..=12).contains(&number) {
@@ -79,9 +177,46 @@ fn spend(raw_pieces: &[Piece], free: &mut [bool], word: &str) -> bool {
 /// año: "del veinte veintiséis", "de mil...", "el veinte treinta", "año veinte...".
 const YEAR_CUES: [&str; 4] = ["del", "de", "el", "año"];
 
+/// Pegar o separar palabras es ortografía; hacerlo con cifras arma otro número.
+fn has_no_digits(word: &str) -> bool {
+    !word.contains(|c: char| c.is_ascii_digit())
+}
+
+/// Para cada palabra nueva, cuál del crudo es: la subsecuencia común más larga.
+pub(super) fn align(raw_pieces: &[Piece], new_pieces: &[Piece]) -> Vec<Option<usize>> {
+    let width = new_pieces.len() + 1;
+    let mut lengths = vec![0u32; (raw_pieces.len() + 1) * width];
+    for i in (0..raw_pieces.len()).rev() {
+        for j in (0..new_pieces.len()).rev() {
+            lengths[i * width + j] = if raw_pieces[i].word == new_pieces[j].word {
+                lengths[(i + 1) * width + j + 1] + 1
+            } else {
+                lengths[(i + 1) * width + j].max(lengths[i * width + j + 1])
+            };
+        }
+    }
+
+    let mut matched = vec![None; new_pieces.len()];
+    let (mut i, mut j) = (0, 0);
+    while i < raw_pieces.len() && j < new_pieces.len() {
+        if raw_pieces[i].word == new_pieces[j].word {
+            matched[j] = Some(i);
+            i += 1;
+            j += 1;
+        } else if lengths[(i + 1) * width + j] >= lengths[i * width + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    matched
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::polish::review::review;
+    use crate::polish::words::comparable_words;
 
     #[test]
     fn accepts_legitimate_formatting() {
@@ -175,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_the_prompt_examples() {
+    fn accepts_valid_formatting() {
         let cases = [
             (
                 "eh primero hace una cosa y este después hace otra",
@@ -359,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_more_prompt_examples() {
+    fn accepts_valid_formatting_with_numbers() {
         let cases = [
             (
                 "según la ley número trescientos ochenta y siete hay que pagar entre treinta y treinta y seis cuotas",
@@ -394,5 +529,42 @@ mod tests {
         assert_eq!(added_word("", ""), None);
         // Al revés sí: salir con palabras cuando entró vacío es inventar todo.
         assert_eq!(added_word("", "hola"), Some("hola".to_string()));
+    }
+
+    #[test]
+    fn accepts_numbers_mixing_digits_and_words() {
+        assert_eq!(added_word("cuesta veinte mil pesos", "Cuesta 20 mil pesos."), None);
+        assert_eq!(added_word("son dos millones", "Son 2 millones."), None);
+        assert_eq!(added_word("dos coma cinco millones", "2,5 millones"), None);
+        assert_eq!(added_word("son dos millones", "Son 3 millones."), Some("3000000".to_string()));
+        // Un año seguido de "mil" son dos números.
+        assert_eq!(comparable_words("en 2024 mil personas"), vec!["en", "2024", "1000", "personas"]);
+    }
+
+    #[test]
+    fn accepts_half_and_quarter_hours() {
+        assert_eq!(added_word("a las seis y media", "A las 6:30."), None);
+        assert_eq!(added_word("a las seis y cuarto", "A las 6:15."), None);
+        assert!(added_word("quiero media docena", "Quiero 30 docena.").is_some());
+        assert!(added_word("a las seis", "A las 6:30.").is_some());
+    }
+
+    #[test]
+    fn accepts_joining_and_splitting_words() {
+        assert_eq!(added_word("la casa de el vecino", "La casa del vecino."), None);
+        assert_eq!(added_word("voy a el banco", "Voy al banco."), None);
+        assert_eq!(added_word("porque no viniste", "¿Por qué no viniste?"), None);
+        assert_eq!(added_word("no es rojo si no azul", "No es rojo, sino azul."), None);
+        assert_eq!(added_word("once de febrero del veinte veintiséis", "11 de febrero de 2026"), None);
+        // Con cifras no: sería otro número.
+        assert!(added_word("digo veinte treinta", "Digo 2030.").is_some());
+    }
+
+    #[test]
+    fn does_not_lose_a_no_or_a_number() {
+        assert_eq!(review("el informe no está listo", "El informe está listo.").unwrap_err().code, "palabra_perdida");
+        assert_eq!(review("traé cinco o seis", "Traé seis.").unwrap_err().code, "palabra_perdida");
+        // Trabarse no es información.
+        assert_eq!(review("no no me gusta", "No me gusta.").unwrap().text, "No me gusta.");
     }
 }

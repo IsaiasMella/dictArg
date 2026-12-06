@@ -1,5 +1,7 @@
 import Database from "@tauri-apps/plugin-sql";
 
+import type { TokenUsage } from "./transcription";
+
 /** Debe coincidir con `DB_URL` en `src-tauri/src/db.rs`. */
 const DB_URL = "sqlite:voice.db";
 
@@ -41,9 +43,9 @@ function db(): Promise<Database> {
 /**
  * Un término del vocabulario del usuario.
  *
- * Vive en SQLite, en la tabla `dictionary_terms`. Al dictar, los
- * términos van a Deepgram para sesgar el reconocimiento y `transcription.ts` reemplaza
- * las confusiones en el texto.
+ * Vive en SQLite, en la tabla `dictionary_terms`. Al dictar, Rust manda los
+ * términos a Deepgram para sesgar el reconocimiento y reemplaza las confusiones en el
+ * texto (`dictionary.rs`).
  */
 export interface DictionaryTerm {
   id: string;
@@ -102,12 +104,35 @@ export async function saveTranscription(entry: {
   text: string;
   durationSeconds: number;
   model: string;
+  /** Lo que devolvió la transcripción, antes de formatear. */
+  rawText: string;
+  /** omitido | aplicado | fallback. */
+  formatStatus: string;
+  /** Un código de por qué, nunca contenido. */
+  formatReason: string | null;
+  /** Los tokens que cobró Groq. `null` cuando no hubo pedido. */
+  formatUsage: TokenUsage | null;
 }): Promise<void> {
   const handle = await db();
+  const usage = entry.formatUsage;
   await handle.execute(
-    `INSERT INTO transcriptions (text, created_at, duration_seconds, model)
-     VALUES ($1, $2, $3, $4)`,
-    [entry.text, new Date().toISOString(), entry.durationSeconds, entry.model],
+    `INSERT INTO transcriptions
+       (text, created_at, duration_seconds, model, raw_text, format_status, format_reason,
+        format_model, format_input_tokens, format_cached_tokens, format_output_tokens)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      entry.text,
+      new Date().toISOString(),
+      entry.durationSeconds,
+      entry.model,
+      entry.rawText,
+      entry.formatStatus,
+      entry.formatReason,
+      usage?.model ?? null,
+      usage?.inputTokens ?? null,
+      usage?.cachedTokens ?? null,
+      usage?.outputTokens ?? null,
+    ],
   );
 }
 
@@ -297,21 +322,60 @@ export interface UsageRow {
   seconds: number;
   model: string;
   words: number;
+  formatting: FormattingUse;
+}
+
+/**
+ * Lo necesario para cotizar el formateo de un dictado, sin el texto.
+ *
+ * Los tokens están desde la migración 6. Para las filas anteriores sólo hay estado y
+ * largo de los textos, que es con lo que `pricing.ts` estima.
+ */
+export interface FormattingUse {
+  status: string | null;
+  reason: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  cachedTokens: number | null;
+  outputTokens: number | null;
+  /** Caracteres de lo que entró al formateo y de lo que se pegó. */
+  rawChars: number;
+  textChars: number;
 }
 
 export async function listUsageRows(): Promise<UsageRow[]> {
   const handle = await db();
   const rows = await handle.select<
-    { created_at: string; duration_seconds: number; model: string; words: number }[]
+    {
+      created_at: string;
+      duration_seconds: number;
+      model: string;
+      words: number;
+      format_status: string | null;
+      format_reason: string | null;
+      format_model: string | null;
+      format_input_tokens: number | null;
+      format_cached_tokens: number | null;
+      format_output_tokens: number | null;
+      raw_chars: number | null;
+      text_chars: number | null;
+    }[]
   >(
     `WITH flat AS (
        SELECT created_at, duration_seconds, model,
+              format_status, format_reason, format_model,
+              format_input_tokens, format_cached_tokens, format_output_tokens,
+              length(coalesce(raw_text, text)) AS raw_chars,
+              length(text) AS text_chars,
               -- Tabulaciones y saltos de línea a espacio, para que cuenten como separador.
               replace(replace(replace(text, char(9), ' '), char(10), ' '), char(13), ' ') AS t
        FROM transcriptions
      ),
      collapsed AS (
        SELECT created_at, duration_seconds, model,
+              format_status, format_reason, format_model,
+              format_input_tokens, format_cached_tokens, format_output_tokens,
+              raw_chars, text_chars,
               -- Colapsa las corridas de espacios. Cuatro pasadas cubren hasta 16
               -- seguidos, que es más de lo que produce cualquier transcriptor; lo que
               -- sobre de ahí sólo puede inflar el número, nunca desinflarlo.
@@ -321,6 +385,9 @@ export async function listUsageRows(): Promise<UsageRow[]> {
      SELECT created_at,
             duration_seconds,
             model,
+            format_status, format_reason, format_model,
+            format_input_tokens, format_cached_tokens, format_output_tokens,
+            raw_chars, text_chars,
             -- Palabras = separadores + 1.
             CASE
               WHEN t = '' THEN 0
@@ -335,6 +402,16 @@ export async function listUsageRows(): Promise<UsageRow[]> {
     seconds: row.duration_seconds ?? 0,
     model: row.model ?? "",
     words: row.words ?? 0,
+    formatting: {
+      status: row.format_status,
+      reason: row.format_reason,
+      model: row.format_model,
+      inputTokens: row.format_input_tokens,
+      cachedTokens: row.format_cached_tokens,
+      outputTokens: row.format_output_tokens,
+      rawChars: row.raw_chars ?? 0,
+      textChars: row.text_chars ?? 0,
+    },
   }));
 }
 

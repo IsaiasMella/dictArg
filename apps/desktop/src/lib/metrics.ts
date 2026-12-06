@@ -6,7 +6,7 @@
  * raro.
  */
 
-import { costOf } from "./pricing";
+import { costOf, formattingCost } from "./pricing";
 import type { UsageRow } from "./db";
 
 /**
@@ -23,7 +23,12 @@ export interface Period {
   dictations: number;
   seconds: number;
   words: number;
+  /** Lo que costó todo: transcripción más formateo. */
   cost: number;
+  /** La parte de Deepgram. */
+  transcriptionCost: number;
+  /** La parte de Groq. */
+  formattingCost: number;
 }
 
 export interface Bucket {
@@ -99,6 +104,12 @@ export interface Metrics {
   /** Segundos de audio por día, entre los días en que dictaste. */
   secondsPerActiveDay: number;
 
+  /**
+   * Dictados de antes de que se guardaran los tokens, cuyo formateo se cotizó con una
+   * estimación (`formattingCost` en `pricing.ts`).
+   */
+  estimatedFormatting: number;
+
   /** Uso por día local. Los días sin dictados no están. */
   days: Map<string, DayUse>;
   durations: Bucket[];
@@ -108,7 +119,26 @@ export interface Metrics {
   months: MonthUse[];
 }
 
-const EMPTY_PERIOD: Period = { dictations: 0, seconds: 0, words: 0, cost: 0 };
+const EMPTY_PERIOD: Period = {
+  dictations: 0,
+  seconds: 0,
+  words: 0,
+  cost: 0,
+  transcriptionCost: 0,
+  formattingCost: 0,
+};
+
+/** Lo que costó un dictado, partido por proveedor. */
+function rowCost(row: UsageRow) {
+  const transcription = costOf(row.seconds, row.model);
+  const formatting = formattingCost(row.formatting);
+  return {
+    transcription,
+    formatting: formatting.cost,
+    total: transcription + formatting.cost,
+    estimated: formatting.estimated,
+  };
+}
 
 /** `YYYY-MM-DD` del día local: la clave con la que se agrupa por día. */
 export function dayKey(date: Date): string {
@@ -128,11 +158,13 @@ function startOfDay(date: Date): Date {
   return copy;
 }
 
-function accumulate(target: Period, row: UsageRow): void {
+function accumulate(target: Period, row: UsageRow, cost: ReturnType<typeof rowCost>): void {
   target.dictations += 1;
   target.seconds += row.seconds;
   target.words += row.words;
-  target.cost += costOf(row.seconds, row.model);
+  target.cost += cost.total;
+  target.transcriptionCost += cost.transcription;
+  target.formattingCost += cost.formatting;
 }
 
 /**
@@ -197,6 +229,7 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
   // `NaN` a todo lo que se calcula a partir de acá.
   let firstAt: Date | null = null;
   let lastAt: Date | null = null;
+  let estimatedFormatting = 0;
 
   for (const row of rows) {
     const at = new Date(row.createdAt);
@@ -205,17 +238,20 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
     if (firstAt === null || at < firstAt) firstAt = at;
     if (lastAt === null || at > lastAt) lastAt = at;
 
-    accumulate(total, row);
-    if (at >= todayStart) accumulate(today, row);
-    if (at >= weekStart) accumulate(week, row);
-    if (at >= monthStart) accumulate(month, row);
+    const costs = rowCost(row);
+    if (costs.estimated) estimatedFormatting += 1;
+    accumulate(total, row, costs);
+    if (at >= todayStart) accumulate(today, row, costs);
+    if (at >= weekStart) accumulate(week, row, costs);
+    if (at >= monthStart) accumulate(month, row, costs);
 
     const key = dayKey(at);
-    const cost = costOf(row.seconds, row.model);
+    // La tabla por modelo es de transcripción: su columna de tarifa es por hora de audio.
+    const cost = costs.transcription;
     const day = byDay.get(key) ?? { dictations: 0, seconds: 0, cost: 0 };
     day.dictations += 1;
     day.seconds += row.seconds;
-    day.cost += cost;
+    day.cost += costs.total;
     byDay.set(key, day);
 
     const model = byModel.get(row.model) ?? {
@@ -233,7 +269,7 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
     const entry = byMonth.get(mKey) ?? { month: mKey, dictations: 0, seconds: 0, cost: 0 };
     entry.dictations += 1;
     entry.seconds += row.seconds;
-    entry.cost += cost;
+    entry.cost += costs.total;
     byMonth.set(mKey, entry);
 
     hours[at.getHours()] += 1;
@@ -316,6 +352,7 @@ export function computeMetrics(rows: UsageRow[], now = new Date()): Metrics | nu
     // contesta "cuánto grabo por día" es el de los días en que efectivamente se dicta.
     // Contra los días corridos, un fin de semana sin trabajar lo hunde a la mitad.
     secondsPerActiveDay: activeDays > 0 ? total.seconds / activeDays : 0,
+    estimatedFormatting,
     days: byDay,
     durations: [
       { label: "menos de 10 s", value: durations[0] },

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import { dayLabel, dictations, num } from "../lib/format";
 import { dayKey, type Bucket, type Point } from "../lib/metrics";
@@ -16,9 +16,12 @@ const usage = (point: Point) => `${when(point)}: ${dictations(point.dictations)}
  * El gráfico entero es un solo control: una parada de Tab por barra obligaría a pasar
  * por treinta para llegar a lo que sigue.
  */
-function usePicker(count: number, initial: number, step = 1) {
+function usePicker(count: number, initial: number, step = 1, sticky = false) {
   const [picked, setPicked] = useState<number | null>(null);
   const active = picked ?? initial;
+  // Con `sticky`, sacar el mouse deja elegido el último punto que se miró en vez de
+  // volver al de arranque.
+  const release = sticky ? () => {} : () => setPicked(null);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const jump = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -step, ArrowDown: step }[event.key];
@@ -39,21 +42,38 @@ function usePicker(count: number, initial: number, step = 1) {
       "aria-valuemax": count - 1,
       "aria-valuenow": active,
       onKeyDown,
-      onPointerLeave: () => setPicked(null),
-      onBlur: () => setPicked(null),
+      onPointerLeave: release,
+      onBlur: release,
     },
   };
 }
 
-/** Dictados en el tiempo. Sin nada elegido, marca el punto más alto. */
+/** "Lun", para rotular cada barra cuando son pocas. */
+const weekday = (key: string) =>
+  new Date(`${key}T12:00:00`).toLocaleDateString("es-AR", { weekday: "short" }).replace(".", "");
+
+/**
+ * Dictados en el tiempo. Cada vez que se abre la pantalla o se cambia de período arranca
+ * en el punto más alto; sacar el mouse deja marcado el último que se miró.
+ */
 export function Columns({ points }: { points: Point[] }) {
   const max = Math.max(...points.map((point) => point.dictations));
   const peak = points.findIndex((point) => point.dictations === max);
-  const { active, pick, control } = usePicker(points.length, peak);
+  const { active, pick, control } = usePicker(points.length, peak, 1, true);
+  // Con pocas barras, el ancho fijo de las de 30 días deja palitos sueltos en una tarjeta
+  // ancha: crecen hasta llenar más o menos la mitad de su columna.
+  const few = points.length <= 12;
+  const style = { "--bar-max": few ? "44px" : "10px" } as CSSProperties;
 
   return (
     <div>
-      <div className="cols" aria-label="Dictados en el tiempo" aria-valuetext={usage(points[active])} {...control}>
+      <div
+        className={`cols ${few ? "cols--few" : ""}`}
+        style={style}
+        aria-label="Dictados en el tiempo"
+        aria-valuetext={usage(points[active])}
+        {...control}
+      >
         {points.map((point, index) => (
           <div
             key={index}
@@ -74,10 +94,20 @@ export function Columns({ points }: { points: Point[] }) {
           </div>
         ))}
       </div>
-      <div className="axis" aria-hidden="true">
-        <span>{dayLabel(points[0].from)}</span>
-        <span>{dayLabel(points[points.length - 1].to)}</span>
-      </div>
+      {few ? (
+        <div className="axis axis--each" aria-hidden="true">
+          {points.map((point, index) => (
+            <span key={point.from} className={index === active ? "is-on" : ""}>
+              {weekday(point.from)} {Number(point.from.slice(8))}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="axis" aria-hidden="true">
+          <span>{dayLabel(points[0].from)}</span>
+          <span>{dayLabel(points[points.length - 1].to)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -130,7 +160,7 @@ export function Dots({ points }: { points: Point[] }) {
 }
 
 /** Una barra partida en tramos, con su referencia abajo. */
-export function Split({ items }: { items: Bucket[] }) {
+export function Split({ items, format = num }: { items: Bucket[]; format?: (value: number) => string }) {
   return (
     <div>
       <div className="split" aria-hidden="true">
@@ -146,7 +176,7 @@ export function Split({ items }: { items: Bucket[] }) {
           <li key={item.label}>
             <i style={{ background: `var(--blue-${index + 1})` }} />
             <span>{item.label}</span>
-            <b>{num(item.value)}</b>
+            <b>{format(item.value)}</b>
           </li>
         ))}
       </ul>

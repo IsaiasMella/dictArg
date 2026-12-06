@@ -50,7 +50,7 @@ export default function DashboardPanel() {
             <span className="empty__title">Todavía no hay nada que medir</span>
             <span className="empty__note">
               En cuanto dictes por primera vez, acá va a aparecer cuánto usás dictArg, cuánto
-              hablaste y cuánto costaría pagarlo por API.
+              hablaste y cuánto cuestan las APIs de transcripción y formateo.
             </span>
           </div>
         </div>
@@ -72,10 +72,10 @@ export default function DashboardPanel() {
       <PanelHeader title="Dashboard" subtitle="Tu uso de dictArg, medido." />
       <div className="panel__body scroll">
         <div className="stats">
-          <Stat value={num(m.total.dictations)} label="dictados" />
-          <Stat value={duration(m.total.seconds)} label="de audio" />
-          <Stat value={num(m.total.words)} label="palabras" />
-          <Stat value={`${num(m.daysSinceFirst)} d`} label={`desde el ${shortDate(m.firstAt)}`} />
+          <Stat value={num(m.total.dictations)} label="Dictados" />
+          <Stat value={duration(m.total.seconds)} label="Audio total" />
+          <Stat value={num(m.total.words)} label="Palabras" />
+          <Stat value={`${num(m.daysSinceFirst)} d`} label={`Desde el ${shortDate(m.firstAt)}`} />
         </div>
 
         <div className="charts">
@@ -123,6 +123,22 @@ export default function DashboardPanel() {
                   ["En total", formatUsd(m.total.cost)],
                 ]}
               />
+            </Card>
+
+            <Card title="Costo de APIs, por proveedor" value={formatUsd(m.total.cost)} note="en total">
+              <Split
+                format={formatUsd}
+                items={[
+                  { label: "Deepgram, transcripción", value: m.total.transcriptionCost },
+                  { label: "Groq, formateo", value: m.total.formattingCost },
+                ]}
+              />
+              {m.estimatedFormatting > 0 && (
+                <p className="chart__read">
+                  El costo de Groq es estimado en {dictations(m.estimatedFormatting)} sin tokens
+                  registrados.
+                </p>
+              )}
             </Card>
           </div>
         </div>

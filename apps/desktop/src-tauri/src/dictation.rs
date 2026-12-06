@@ -8,6 +8,8 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use tauri::AppHandle;
 
+use crate::dictionary::{correct, hints, Term};
+
 /// Si se puede dictar: hace falta la credencial de Deepgram.
 pub fn can_dictate(app: &AppHandle) -> bool {
     crate::keys::deepgram(app).is_some()
@@ -20,6 +22,9 @@ pub struct Dictation {
     pub text: String,
     /// Con qué modelo se transcribió. **Lo informa quien transcribió**, no el cliente.
     pub model: String,
+    /// Lo que devolvió la transcripción, antes de formatear.
+    pub raw: String,
+    pub formatting: crate::polish::Formatted,
 }
 
 /// Audio a texto listo para pegar.
@@ -36,7 +41,7 @@ pub async fn transcribe_audio(
     audio: String,
     mime: String,
     language: String,
-    keywords: Vec<String>,
+    terms: Vec<Term>,
 ) -> Result<Dictation, String> {
     let bytes = STANDARD
         .decode(audio.as_bytes())
@@ -45,15 +50,21 @@ pub async fn transcribe_audio(
     if !can_dictate(&app) {
         return Err("Configurá tu API key de Deepgram en Ajustes para dictar.".to_string());
     }
-    let raw = crate::stt::transcribe(&app, bytes, &mime, &language, &keywords).await?;
+    let raw = crate::stt::transcribe(&app, bytes, &mime, &language, &hints(&terms)).await?;
 
     // El formateo nunca puede hacer fracasar un dictado: ante cualquier problema
     // devuelve el crudo.
-    let text = crate::polish::format(&app, &raw).await;
+    //
+    // El diccionario va antes, para que el formateo no separe ni pase a cifras lo que hay
+    // que corregir, y después, para las confusiones cargadas como se ven ya formateadas.
+    let mut formatting = crate::polish::format(&app, &correct(&raw, &terms)).await;
+    formatting.text = correct(&formatting.text, &terms);
 
     Ok(Dictation {
-        text,
+        text: formatting.text.clone(),
         model: crate::stt::MODEL.to_string(),
+        raw,
+        formatting,
     })
 }
 

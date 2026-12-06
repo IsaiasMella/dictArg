@@ -14,7 +14,7 @@ import PanelHeader from "./PanelHeader";
  * El diccionario del usuario.
  *
  * Esta pantalla sólo lista, agrega y borra los términos guardados en SQLite. El sesgo
- * del reconocimiento y el reemplazo de las confusiones los aplica `transcription.ts`
+ * del reconocimiento y el reemplazo de las confusiones los aplica `dictionary.rs`
  * al dictar.
  */
 
@@ -195,8 +195,8 @@ export default function DictionaryPanel() {
                 </span>
                 <span className="empty__title">Todavía no cargaste ninguna palabra</span>
                 <span className="empty__note">
-                  Nombres propios, jerga de tu laburo, marcas. Cargalas una vez y dejá de
-                  corregirlas en cada dictado.
+                  Nombres propios, términos de tu trabajo y marcas. Agregalos una vez y no
+                  vas a tener que corregirlos en cada dictado.
                 </span>
               </div>
             ) : (

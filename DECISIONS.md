@@ -43,13 +43,28 @@ Por qué dictArg está hecho así. Las decisiones tienen un motivo escrito por e
 - **Decisión:** el dictado viaja entre `<transcripcion>` y `</transcripcion>`, y el prompt aclara que ese texto es solo datos. Además, la respuesta del modelo se descarta, y se pega el texto sin formatear, en tres casos:
   - Trae una negativa ("lo siento", "no puedo ayudar"…) que no estaba en el dictado.
   - El texto se achicó a menos de la mitad.
-  - Aparece una palabra que no estaba en el dictado.
+  - Aparece una palabra que no estaba en el dictado. En ese caso vuelve al crudo solo la oración que la tiene. Se descarta todo si habría que deshacer más de la mitad del dictado.
 - **Motivo:** según el código, y también un documento del historial:
   - **Etiquetas y prompt:** un dictado puede contener una pregunta o una orden, y sin esa aclaración el modelo contesta el dictado en vez de formatearlo.
   - **Negativas:** con `openai/gpt-oss-20b`, dos dictados volvieron convertidos en «Lo siento, pero no puedo ayudar con eso», y eso fue lo que se pegó.
   - **Largo mínimo:** un texto que se achicó a la mitad no fue formateado, fue reemplazado o resumido.
   - **Palabra nueva:** cubre las fallas silenciosas —agregar una oración, "mejorar" la redacción, cambiar una palabra por un sinónimo— que pasan cualquier control de largo.
+  - **Reparar por oración:** una sola palabra nueva descartaba el formateo entero.
 - **Alternativas descartadas:** confiar solo en el prompt. El código dice que «un prompt igual no alcanza».
+
+### Guardar el texto crudo y el resultado del formateo
+- **Decisión:** cada dictado guarda en SQLite lo que devolvió la transcripción (`raw_text`), si el formateo se aplicó (`format_status`) y un código del motivo (`format_reason`). El motivo nunca lleva contenido.
+- **Motivo:** cuando el formateo fallaba se pegaba el crudo, y después no había forma de saber por qué.
+- **Alternativas descartadas:** no hay registradas.
+
+### Reglas de escritura del formateo
+- **Decisión:** el formateo limpia y puntúa, pero no borra información. Las correcciones dichas en voz alta ("el lunes, no, perdón, el martes") quedan como se dijeron. Todos los números van en cifras, salvo "un" y "una", nombres propios y frases como "mil gracias".
+- **En el código y no solo en el prompt** (`polish/`):
+  - El pasaje a cifras.
+  - El voseo que el modelo pasa a tuteo ("fijate" → "fíjate").
+  - Si se pierde un "no", un "perdón" o un número, la oración vuelve a como se dijo.
+- **Motivo:** lo omitido puede ser importante. Y en las pruebas, el modelo no siempre respetó lo que pedía el prompt.
+- **Alternativas descartadas:** resolver las correcciones y dejar solo la versión final; escribir en palabras los números del cero al nueve, como recomienda la RAE.
 
 ### Pegar por portapapeles y restaurarlo a 1 segundo
 - **Decisión:** el texto se copia al portapapeles y se simula `Ctrl+V` (`inject.rs`). Si "No perder lo que tenías copiado" está prendido (viene así), un segundo después de pegar se devuelve lo que había antes. Solo se devuelve si el portapapeles todavía tiene el dictado.
@@ -71,9 +86,10 @@ Por qué dictArg está hecho así. Las decisiones tienen un motivo escrito por e
 - **Alternativas descartadas:** no hay registradas.
 
 ### Dashboard de costos visible para todos
-- **Decisión:** el Dashboard y la tarjeta "costo de API" de Inicio se muestran a cualquier usuario. El costo es una estimación hecha con las tarifas por hora que están fijas en `pricing.ts`.
-- **Motivo:** cada usuario usa su propia key, y ver su gasto le sirve.
-- **Alternativas descartadas:** no hay registradas.
+- **Decisión:** el Dashboard muestra a cualquier usuario el costo de las APIs, partido entre Deepgram (transcripción) y Groq (formateo). Inicio no lo muestra: en su lugar va el tiempo ahorrado contra tipear.
+- **Cómo se calcula:** Deepgram, por segundos de audio y la tarifa por hora de `pricing.ts`. Groq, por los tokens que informa en cada pedido, guardados desde la migración 6. También se cuentan las respuestas que la revisión rechazó, porque se pagaron igual. Los dictados anteriores no tienen tokens y se estiman por el largo del texto; el Dashboard avisa cuántos son.
+- **Motivo:** cada usuario usa su propia key, y ver su gasto le sirve. En Inicio el costo se leía como un dato interno, no como algo para quien usa la app.
+- **Alternativas descartadas:** sumar solo Deepgram, que dejaba afuera el formateo; no estimar lo anterior, que mostraba Groq en cero hasta acumular dictados nuevos.
 
 ### Licencia PolyForm Noncommercial 1.0.0
 - **Decisión:** el código está bajo PolyForm Noncommercial 1.0.0 (`LICENSE`). Es código fuente disponible, no open source.
@@ -105,7 +121,7 @@ Qué hace el código. Estos puntos no tienen un motivo registrado.
 - **Filtro de silencio y tope de duración** (`controller.ts`):
   - Se descartan las grabaciones de menos de 350 ms y las que no tienen unos 280 ms con voz (7 cuadros de 40 ms por encima del umbral de volumen).
   - A los 5 minutos de grabación se pregunta si seguir, con 30 s de gracia.
-- **Diccionario:** hasta 100 términos van a Deepgram como `keyterm`. Después de transcribir, `transcription.ts` reemplaza en el texto las "confusiones" cargadas por el término correcto.
+- **Diccionario:** hasta 100 términos van a Deepgram como `keyterm`, sin pasar los 500 tokens que acepta por pedido. `dictionary.rs` reemplaza las "confusiones" cargadas por el término correcto, antes y después del formateo.
 - **Defensas contra prompt injection en el formateo** (`polish/`):
   - Al dictado se le sacan las etiquetas `<transcripcion>` antes de envolverlo, para que no pueda cerrarlas antes de tiempo.
   - Además de las guardas de la sección anterior, la respuesta se rechaza si el largo supera el 160 % del original. Ese control se aplica en dictados de 40 o más letras y cifras.

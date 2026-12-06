@@ -33,14 +33,14 @@ describe("duration", () => {
   it("elige la unidad que se lee mejor", () => {
     expect(duration(45)).toBe("45 s");
     expect(duration(90)).toBe("1,5 min");
-    expect(duration(3700)).toBe("1,0 h");
+    expect(duration(3700)).toBe("1,0 Hs");
   });
 
   it("respeta los bordes de cada unidad", () => {
     expect(duration(59)).toBe("59 s");
     expect(duration(60)).toBe("1,0 min");
     expect(duration(3599)).toBe("60,0 min");
-    expect(duration(3600)).toBe("1,0 h");
+    expect(duration(3600)).toBe("1,0 Hs");
   });
 
   it("devuelve el vacío que le pasen ante nada o basura", () => {

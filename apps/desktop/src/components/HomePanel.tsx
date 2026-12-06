@@ -4,8 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getSettings } from "../lib/bridge";
 import { listTranscriptions, usageSummary, type Transcription, type UsageSummary } from "../lib/db";
 import { EVENTS } from "../lib/events";
-import { costOf, formatUsd } from "../lib/pricing";
 import { duration } from "../lib/format";
+import { useMetrics } from "../lib/useMetrics";
 import EntryRow from "./EntryRow";
 import PanelHeader from "./PanelHeader";
 import Stat from "./Stat";
@@ -15,6 +15,7 @@ export default function HomePanel({ onOpen }: { onOpen: (section: Section) => vo
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [recent, setRecent] = useState<Transcription[]>([]);
   const [name, setName] = useState("");
+  const { metrics } = useMetrics();
 
   const load = useCallback(() => {
     void usageSummary().then(setUsage).catch(() => setUsage(null));
@@ -39,30 +40,26 @@ export default function HomePanel({ onOpen }: { onOpen: (section: Section) => vo
   const dictations = usage?.dictations ?? 0;
   const average = dictations > 0 ? (usage?.totalSeconds ?? 0) / dictations : 0;
 
-  // Se cotiza por modelo y se suma, igual que el Dashboard.
-  const apiCost = (usage?.byModel ?? []).reduce(
-    (total, entry) => total + costOf(entry.seconds, entry.model),
-    0,
-  );
-
   return (
     <>
       <PanelHeader title={name ? `Hola, ${name}` : "Hola"} />
       <div className="panel__body scroll">
       <div className="stats">
-        <Stat value={String(dictations)} label="dictados" />
-        <Stat value={duration(usage?.totalSeconds ?? 0)} label="de audio" />
-        <Stat value={dictations > 0 ? `${Math.round(average)} s` : "—"} label="promedio" />
-        {/* Lo que costó transcribir todo esto con la API de transcripción, a la tarifa
-            de `pricing.ts`. Es una estimación: la factura real está en tu cuenta. */}
-        <Stat value={formatUsd(apiCost)} label="costo de API" />
+        <Stat value={String(dictations)} label="Dictados" />
+        <Stat value={duration(usage?.totalSeconds ?? 0)} label="Audio total" />
+        <Stat value={dictations > 0 ? `${Math.round(average)} s` : "—"} label="Duración promedio" />
+        {/* Lo que habría llevado tipear lo mismo, menos lo que se tardó dictando. El costo
+            de las APIs queda en el Dashboard: es un dato de quien opera la app, no de quien
+            la usa. */}
+        <Stat value={duration((metrics?.savedHours ?? 0) * 3600)} label="Tiempo ahorrado" />
       </div>
 
       <div className="promo">
         <div className="promo__text">
-          <span className="promo__title">Enseñale tus palabras</span>
+          <span className="promo__title">Agregá tu vocabulario</span>
           <span className="promo__note">
-            Nombres propios, jerga de tu laburo, marcas. Cargalas una vez y deja de escribirlas mal.
+            Nombres propios, términos de tu trabajo y marcas. Cargalos una vez y se van a
+            escribir correctamente en cada dictado.
           </span>
         </div>
         <button type="button" className="promo__action" onClick={() => onOpen("dictionary")}>

@@ -1,6 +1,65 @@
 import { describe, expect, it } from "vitest";
 
-import { RATE_PER_HOUR, costOf, formatUsd, ratePerHour } from "./pricing";
+import {
+  RATE_PER_HOUR,
+  costOf,
+  formatUsd,
+  formattingCost,
+  ratePerHour,
+  tokenCost,
+  type FormattingInput,
+} from "./pricing";
+
+const NO_TOKENS: FormattingInput = {
+  status: "aplicado",
+  reason: null,
+  model: null,
+  inputTokens: null,
+  cachedTokens: null,
+  outputTokens: null,
+  rawChars: 370,
+  textChars: 370,
+};
+
+describe("tokenCost", () => {
+  it("cobra la entrada, la caché y la salida cada una a su tarifa", () => {
+    // 1M de entrada de los que 400k salieron de caché, más 1M de salida.
+    expect(tokenCost("openai/gpt-oss-20b", 1_000_000, 400_000, 1_000_000)).toBeCloseTo(
+      0.6 * 0.075 + 0.4 * 0.0375 + 0.3,
+      10,
+    );
+  });
+
+  it("no deja que la caché supere a la entrada", () => {
+    expect(tokenCost("openai/gpt-oss-20b", 100, 500, 0)).toBeCloseTo((100 * 0.0375) / 1e6, 12);
+  });
+});
+
+describe("formattingCost", () => {
+  it("con tokens guardados es exacto", () => {
+    const use = { ...NO_TOKENS, model: "openai/gpt-oss-20b", inputTokens: 2_000_000, cachedTokens: 0, outputTokens: 0 };
+    expect(formattingCost(use)).toEqual({ cost: 0.15, estimated: false });
+  });
+
+  it("sin tokens, estima los dictados que Groq contestó", () => {
+    const result = formattingCost(NO_TOKENS);
+    expect(result.estimated).toBe(true);
+    // 1250 + 100 tokens de entrada, 150 + 100 de salida.
+    expect(result.cost).toBeCloseTo((1350 * 0.075 + 250 * 0.3) / 1e6, 12);
+  });
+
+  it("una respuesta rechazada por la revisión también se pagó", () => {
+    expect(formattingCost({ ...NO_TOKENS, status: "fallback", reason: "palabra_nueva" }).cost).toBeGreaterThan(0);
+  });
+
+  it("no cobra lo que nunca llegó a Groq", () => {
+    for (const reason of ["desactivado", "sin_credencial", "timeout", "red", "http_429"]) {
+      const status = reason === "desactivado" ? "omitido" : "fallback";
+      expect(formattingCost({ ...NO_TOKENS, status, reason })).toEqual({ cost: 0, estimated: false });
+    }
+    expect(formattingCost({ ...NO_TOKENS, status: null })).toEqual({ cost: 0, estimated: false });
+  });
+});
 
 describe("ratePerHour", () => {
   it("devuelve la tarifa del modelo que se usa hoy", () => {

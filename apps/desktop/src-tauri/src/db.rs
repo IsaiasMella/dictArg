@@ -12,8 +12,9 @@
 //! aplicada una versión que acá no está, o el SQL cambió aunque sea un espacio, la
 //! base entera deja de abrirse ("migration N was previously applied but is missing
 //! in the resolved migrations") y el historial no se lee ni se guarda. Por eso las
-//! versiones 3 y 4 siguen acá aunque hoy nada use esas columnas ni la tabla
-//! `snippets`: hay bases que ya las tienen, y su SQL tiene que quedar textual.
+//! versiones 3 y 4 siguen acá aunque hoy sólo se usen `raw_text`, `format_status` y
+//! `format_reason`, y nada use la tabla `snippets`: hay bases que ya las tienen, y su SQL
+//! tiene que quedar textual.
 
 use tauri_plugin_sql::{Migration, MigrationKind};
 
@@ -123,6 +124,20 @@ pub fn migrations() -> Vec<Migration> {
                 confusions TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL
             );
+        ",
+        kind: MigrationKind::Up,
+    },
+    Migration {
+        version: 6,
+        description: "guarda los tokens que cobro el formateo",
+        sql: "
+            -- Lo que informó Groq en cada pedido de formateo. NULL quiere decir que no
+            -- hubo pedido o que el dictado es de antes de esta versión: el costo de
+            -- esas filas se estima en `pricing.ts`, no se inventa acá.
+            ALTER TABLE transcriptions ADD COLUMN format_model TEXT;
+            ALTER TABLE transcriptions ADD COLUMN format_input_tokens INTEGER;
+            ALTER TABLE transcriptions ADD COLUMN format_cached_tokens INTEGER;
+            ALTER TABLE transcriptions ADD COLUMN format_output_tokens INTEGER;
         ",
         kind: MigrationKind::Up,
     }]

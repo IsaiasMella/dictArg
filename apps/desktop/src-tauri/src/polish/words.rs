@@ -23,14 +23,19 @@ enum Token {
 pub(super) struct Piece {
     pub(super) word: String,
     pub(super) pause_before: bool,
+    /// Dónde empieza en el texto original, en bytes.
+    pub(super) start: usize,
 }
 
 /// Las palabras de un texto en su forma comparable. Un salto de renglón cuenta como pausa.
 pub(super) fn comparable_pieces(text: &str) -> Vec<Piece> {
     let mut output = Vec::new();
     for line in text.lines() {
-        let mut tokens = tokenize(strip_list_marker(line));
-        tokens.insert(0, Token::Pause);
+        let line = strip_list_marker(line);
+        // `line` es un pedazo de `text`: la resta es su posición adentro.
+        let base = line.as_ptr() as usize - text.as_ptr() as usize;
+        let mut tokens = tokenize(line, base);
+        tokens.insert(0, (Token::Pause, base));
         output.extend(merge_numbers(tokens));
     }
     output
@@ -44,6 +49,7 @@ pub(super) fn comparable_length(text: &str) -> usize {
         .sum()
 }
 
+#[cfg(test)]
 pub(super) fn comparable_words(text: &str) -> Vec<String> {
     comparable_pieces(text).into_iter().map(|piece| piece.word).collect()
 }
@@ -76,7 +82,7 @@ fn words(text: &str) -> Vec<String> {
 ///
 /// La eñe **no** se pisa contra la ene: colapsarlas dejaría pasar un "año" convertido en
 /// "ano".
-fn strip_accent(c: char) -> Option<char> {
+pub fn strip_accent(c: char) -> Option<char> {
     match c {
         'á' | 'à' | 'ä' | 'â' => Some('a'),
         'é' | 'è' | 'ë' | 'ê' => Some('e'),
@@ -123,17 +129,23 @@ const ORDINAL_SUFFIXES: [&str; 14] = [
     "er", "ero", "ra", "ro", "do", "da", "to", "ta", "vo", "va", "no", "na", "mo", "ma",
 ];
 
-/// Parte un renglón en palabras y cifras.
+/// Parte un renglón en palabras y cifras, cada una con su posición en el texto. `base` es la
+/// posición del renglón.
 ///
 /// Las cifras se leen enteras, con el separador de miles ("1.500") y el indicador de ordinal
 /// ("1º", "1.º", "1°", "1.er").
-fn tokenize(line: &str) -> Vec<Token> {
-    let chars: Vec<char> = line.to_lowercase().chars().collect();
+fn tokenize(line: &str, base: usize) -> Vec<(Token, usize)> {
+    // Una minúscula por carácter, para que las posiciones coincidan con el original.
+    let (positions, chars): (Vec<usize>, Vec<char>) = line
+        .char_indices()
+        .map(|(byte, c)| (base + byte, c.to_lowercase().next().unwrap_or(c)))
+        .unzip();
     let mut output = Vec::new();
     let mut i = 0;
 
     while i < chars.len() {
         let c = chars[i];
+        let here = positions[i];
 
         if c.is_ascii_digit() {
             let mut digits = String::new();
@@ -155,14 +167,14 @@ fn tokenize(line: &str) -> Vec<Token> {
             // Un número que no entra en u64 no es un número que alguien dicte:
             // queda como palabra y la comparación es literal.
             let Ok(value) = digits.parse::<u64>() else {
-                output.push(Token::Word(digits));
+                output.push((Token::Word(digits), here));
                 continue;
             };
 
             // El indicador de ordinal, con el punto abreviativo opcional delante.
             let suffix_start = if chars.get(i) == Some(&'.') { i + 1 } else { i };
             if matches!(chars.get(suffix_start), Some('º' | 'ª' | '°')) {
-                output.push(Token::Ordinal(value));
+                output.push((Token::Ordinal(value), here));
                 i = suffix_start + 1;
                 continue;
             }
@@ -171,12 +183,12 @@ fn tokenize(line: &str) -> Vec<Token> {
                 .take_while(|c| c.is_alphabetic())
                 .collect();
             if ORDINAL_SUFFIXES.contains(&letters.as_str()) {
-                output.push(Token::Ordinal(value));
+                output.push((Token::Ordinal(value), here));
                 i = suffix_start + letters.chars().count();
                 continue;
             }
 
-            output.push(Token::Cardinal(value));
+            output.push((Token::Cardinal(value), here));
             continue;
         }
 
@@ -205,14 +217,14 @@ fn tokenize(line: &str) -> Vec<Token> {
                 _ => word,
             };
 
-            output.push(Token::Word(word));
+            output.push((Token::Word(word), here));
             continue;
         }
 
         // Cualquier otra cosa —espacio, signo, "$", "%", ":"— separa, y los signos
         // de pausa además quedan anotados.
-        if is_pause(c) && !matches!(output.last(), Some(Token::Pause)) {
-            output.push(Token::Pause);
+        if is_pause(c) && !matches!(output.last(), Some((Token::Pause, _))) {
+            output.push((Token::Pause, here));
         }
         i += 1;
     }
@@ -222,59 +234,48 @@ fn tokenize(line: &str) -> Vec<Token> {
 
 /// Junta los números dichos en palabras ("treinta y cinco" → "35") y pasa los ordinales a su
 /// forma comparable ("primera" → "1º").
-fn merge_numbers(tokens: Vec<Token>) -> Vec<Piece> {
+fn merge_numbers(tokens: Vec<(Token, usize)>) -> Vec<Piece> {
     let mut output = Vec::new();
     let mut pause = false;
     let mut i = 0;
 
-    // Cada pieza se lleva la pausa que tenía antes, y la pausa se consume.
-    let mut push_piece = |word: String, pause: &mut bool| {
-        output.push(Piece { word, pause_before: *pause });
-        *pause = false;
-    };
-
     while i < tokens.len() {
-        match &tokens[i] {
+        let (token, start) = &tokens[i];
+        let (word, used) = match token {
             Token::Pause => {
                 pause = true;
                 i += 1;
+                continue;
             }
-            Token::Cardinal(value) => {
-                push_piece(value.to_string(), &mut pause);
-                i += 1;
+            Token::Ordinal(value) => (format!("{value}º"), 1),
+            Token::Word(p) if ordinal(p).is_some() => {
+                (format!("{}º", ordinal(p).unwrap_or_default()), 1)
             }
-            Token::Ordinal(value) => {
-                push_piece(format!("{value}º"), &mut pause);
-                i += 1;
-            }
-            Token::Word(word) => {
-                if let Some(value) = ordinal(word) {
-                    push_piece(format!("{value}º"), &mut pause);
-                    i += 1;
-                    continue;
-                }
-
-                // Las palabras seguidas, hasta la primera cifra, pausa o el final.
-                let run: Vec<&str> = tokens[i..]
+            Token::Cardinal(_) | Token::Word(_) => {
+                // Lo que sigue hasta el primer ordinal, pausa o el final. Las cifras
+                // entran también: "20 mil" y "2 millones" son un solo número.
+                let run: Vec<String> = tokens[i..]
                     .iter()
-                    .map_while(|token| match token {
-                        Token::Word(p) => Some(p.as_str()),
+                    .map_while(|(token, _)| match token {
+                        Token::Word(p) => Some(p.clone()),
+                        Token::Cardinal(value) => Some(value.to_string()),
                         _ => None,
                     })
+                    // El número más largo que se dice no llega a veinte palabras.
+                    .take(20)
                     .collect();
+                let views: Vec<&str> = run.iter().map(String::as_str).collect();
 
-                match read_number(&run) {
-                    Some((value, used)) => {
-                        push_piece(value.to_string(), &mut pause);
-                        i += used;
-                    }
-                    None => {
-                        push_piece(word.clone(), &mut pause);
-                        i += 1;
-                    }
+                match read_number(&views) {
+                    Some((value, used)) => (value.to_string(), used),
+                    None => (run[0].clone(), 1),
                 }
             }
-        }
+        };
+
+        // Cada pieza se lleva la pausa que tenía antes, y la pausa se consume.
+        output.push(Piece { word, pause_before: std::mem::take(&mut pause), start: *start });
+        i += used;
     }
 
     output
